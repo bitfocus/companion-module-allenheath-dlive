@@ -138,4 +138,4 @@ Send Custom MIDI Message accepts space-separated hexadecimal bytes including the
 
 TLS/authentication remains unsupported. Hardware verification is required to establish which unsolicited messages a console transmits.
 
-See the [protocol coverage matrix](../docs/protocol-support.md) for per-capability actions, feedback and interoperability limits.
+See the [protocol coverage matrix](https://github.com/bitfocus/companion-module-allenheath-dlive/blob/e656629fbf59600257c12c30021b86f858a4d770/docs/protocol-support.md) for per-capability actions, feedback and interoperability limits.
