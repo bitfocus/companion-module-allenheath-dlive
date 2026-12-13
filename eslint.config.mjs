@@ -12,9 +12,15 @@ const baseConfig = await generateEslintConfig({
 export default [
 	...baseConfig,
 	{
-		// Development fixtures consume the build output, not the published package.
-		files: ['scripts/*.mjs'],
-		rules: { 'n/no-unpublished-import': 'off' },
+		files: ['scripts/dlive-simulator.mjs', 'scripts/simulator-smoke.mjs'],
+		rules: {
+			// The npm commands build the decoder before running. ESLint checks its source before a build.
+			'n/no-missing-import': [
+				'error',
+				{ resolverConfig: { alias: { '../dist/MidiStreamDecoder.js$': '../src/MidiStreamDecoder.ts' } } },
+			],
+			'n/no-unpublished-import': 'off',
+		},
 	},
 	{
 		plugins: {
