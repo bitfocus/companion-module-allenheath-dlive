@@ -1,5 +1,6 @@
 import type { CompanionVariableDefinition } from '@companion-module/base'
 
+import { CHANNEL_TYPE_CHOICES } from './constants.js'
 import type { ModuleInstance } from './main.js'
 import { MidiStreamDecoder } from './MidiStreamDecoder.js'
 import { getChannelInfoFromMidi } from './utils/getChannelInfoFromMidi.js'
@@ -14,6 +15,13 @@ export type DLiveValueType = number | boolean | string
  * Channel parameters that can be subscribed to on the dLive console
  */
 export type DLiveParameter = 'mute' | 'fader' | 'main_assignment'
+
+const CHANNEL_LABELS = new Map(CHANNEL_TYPE_CHOICES.map(({ id, label }) => [id, label]))
+const PARAMETER_LABELS: Record<DLiveParameter, string> = {
+	mute: 'Mute',
+	fader: 'Fader',
+	main_assignment: 'Main Mix Assignment',
+}
 
 /**
  * Represents a parameter path for subscribing to dLive values
@@ -125,7 +133,6 @@ export class FeedbackHandler {
 			this.removeFeedback(id, existingFeedback.path)
 		} else if (this.feedbackMap[id]) {
 			// Already subscribed to the same path
-			this.module.log('debug', `Feedback ${id} already subscribed to ${key}`)
 			return
 		}
 
@@ -178,18 +185,19 @@ export class FeedbackHandler {
 	 * Ensures a parameter is subscribed (for use by actions that need current values)
 	 * This creates an internal subscription if one doesn't exist
 	 * @param path Parameter path to ensure subscription for
+	 * @returns Whether the new subscription requested the current value
 	 */
-	ensureSubscription(path: DLiveParameterPath): void {
+	ensureSubscription(path: DLiveParameterPath): boolean {
 		const key = pathKey(path)
 		const subscription = this.subscriptions[key]
 		if (subscription && subscription.usages > 0) {
-			// Already subscribed
-			return
+			return false
 		}
 
 		// Create internal subscription (using special ID prefix to distinguish from user feedbacks)
 		const internalId = `__action_${key}`
 		this.mapFeedback(internalId, path)
+		return true
 	}
 
 	/**
@@ -661,14 +669,16 @@ export class FeedbackHandler {
 	requestAllSubscribedValues(): void {
 		this.module.log('info', 'Requesting current values for all subscribed parameters')
 
+		const requestedNames = new Set<string>()
 		for (const { path } of Object.values(this.subscriptions)) {
 			const { channelType, channelNo, parameter } = path
-
-			// Request the parameter value
 			this.requestParameterValue(channelType, channelNo, parameter)
 
-			// Also request channel name
-			this.module.requestChannelName(channelType, channelNo)
+			const channelKey = `${channelType}:${channelNo}`
+			if (!requestedNames.has(channelKey)) {
+				requestedNames.add(channelKey)
+				this.module.requestChannelName(channelType, channelNo)
+			}
 		}
 	}
 
@@ -753,51 +763,23 @@ export class FeedbackHandler {
 		this.module.log('debug', `Updated channel name for ${channelType}:${channelNo} to "${displayName}"`)
 	}
 
-	/**
-	 * Updates channel name variables based on current subscriptions
-	 */
-	private updateChannelNameVariables(): void {
-		// First, build parameter variables and track which channels are in use
+	private updateVariables(): void {
 		const parameterVariables: CompanionVariableDefinition[] = []
-		const channelsInUse = new Set<string>()
+		const nameVariables = new Map<string, CompanionVariableDefinition>()
+		for (const { path } of Object.values(this.subscriptions)) {
+			const { channelType, channelNo, parameter } = path
+			const channelLabel = `${CHANNEL_LABELS.get(channelType)} ${channelNo + 1}`
 
-		for (const [key, { path }] of Object.entries(this.subscriptions)) {
 			parameterVariables.push({
 				variableId: this.toVariableId(path),
-				name: `dLive: ${key}`,
+				name: `${channelLabel} ${PARAMETER_LABELS[parameter]}`,
 			})
 
-			// Track which channel this parameter belongs to
-			channelsInUse.add(`${path.channelType}:${path.channelNo}`)
+			const variableId = `dlive_${channelType}_${channelNo + 1}_name`
+			nameVariables.set(variableId, { variableId, name: `${channelLabel} Name` })
 		}
 
-		// Only include channel names for channels that have active parameter subscriptions
-		const channelNameVariables: CompanionVariableDefinition[] = []
-		for (const channelKey of this.channelNameSubscriptions) {
-			if (channelsInUse.has(channelKey)) {
-				const parts = channelKey.split(':')
-				if (parts.length === 2) {
-					const channelType = parts[0]
-					const channelNo = parseInt(parts[1], 10)
-					// Use 1-based channel numbering for variable name
-					const variableId = `dlive_${channelType}_${channelNo + 1}_name`
-					channelNameVariables.push({
-						variableId,
-						name: `dLive: ${channelType}:${channelNo}:name`,
-					})
-				}
-			}
-		}
-
-		this.module.setVariableDefinitions([...parameterVariables, ...channelNameVariables])
-	}
-
-	/**
-	 * Updates the available variables based on the current subscriptions
-	 */
-	private updateVariables(): void {
-		// Use the combined update that includes both parameter and channel name variables
-		this.updateChannelNameVariables()
+		this.module.setVariableDefinitions([...parameterVariables, ...nameVariables.values()])
 	}
 
 	/**

@@ -2,7 +2,7 @@ import type { CompanionButtonPresetDefinition } from '@companion-module/base'
 import { noop } from 'lodash/fp'
 
 import {
-	CUE_LIST_COUNT,
+	CUE_LISTS_PER_BANK,
 	DCA_COUNT,
 	FX_RETURN_COUNT,
 	INPUT_CHANNEL_COUNT,
@@ -11,7 +11,7 @@ import {
 	MONO_FX_SEND_COUNT,
 	MONO_GROUP_COUNT,
 	MONO_MATRIX_COUNT,
-	SCENE_COUNT,
+	SCENES_PER_BANK,
 	STEREO_AUX_COUNT,
 	STEREO_FX_SEND_COUNT,
 	STEREO_GROUP_COUNT,
@@ -24,7 +24,9 @@ import { UpdatePresets } from '../src/presets.js'
 import { MockModuleInstance } from './utils/MockModuleInstance.js'
 
 jest.mock('@companion-module/base', () => {
-	class MockInstanceBase {}
+	class MockInstanceBase {
+		label = 'dLive'
+	}
 
 	return {
 		...jest.requireActual('@companion-module/base'),
@@ -109,19 +111,33 @@ describe('presets', () => {
 		expect(mutePresetIds).toHaveLength(14)
 	})
 
-	it('creates scene recall presets for every scene (1-500)', () => {
-		const scenePresetIds = Object.keys(moduleInstance.presetDefinitions).filter((id) => id.startsWith('scene_recall_'))
-		expect(scenePresetIds).toHaveLength(SCENE_COUNT)
-		const scene1 = moduleInstance.presetDefinitions.scene_recall_1 as CompanionButtonPresetDefinition
-		expect(scene1.steps[0].down[0].options).toMatchObject({ scene: 0 })
-		expect(moduleInstance.presetDefinitions[`scene_recall_${SCENE_COUNT}`]).toBeDefined()
+	it.each(['FOH', 'dLive_2'])('uses %s as the connection label in rotary and mute preset text', (label) => {
+		const instance = new MockModuleInstance({})
+		Object.defineProperty(instance, 'label', { value: label })
+		UpdatePresets(instance)
+		const rotary = instance.presetDefinitions.rotary_knob_input_15 as CompanionButtonPresetDefinition
+		const mute = instance.presetDefinitions.mute_button_input as CompanionButtonPresetDefinition
+		expect(rotary.style.text).toContain(`$(${label}:dlive_input_15_name)`)
+		expect(rotary.style.text).toContain(`$(${label}:dlive_input_15_fader)`)
+		expect(mute.style.text).toContain(`$(${label}:dlive_input_1_name)`)
 	})
 
-	it('creates cue recall presets for every recall ID', () => {
+	it('creates scene recall presets for the first bank', () => {
+		const scenePresetIds = Object.keys(moduleInstance.presetDefinitions).filter((id) => id.startsWith('scene_recall_'))
+		expect(scenePresetIds).toHaveLength(SCENES_PER_BANK)
+		const scene1 = moduleInstance.presetDefinitions.scene_recall_1 as CompanionButtonPresetDefinition
+		expect(scene1.steps[0].down[0].options).toMatchObject({ scene: 0 })
+		expect(moduleInstance.presetDefinitions[`scene_recall_${SCENES_PER_BANK}`]).toBeDefined()
+		expect(moduleInstance.presetDefinitions[`scene_recall_${SCENES_PER_BANK + 1}`]).toBeUndefined()
+	})
+
+	it('creates cue recall presets for the first bank', () => {
 		const cuePresetIds = Object.keys(moduleInstance.presetDefinitions).filter((id) => id.startsWith('cue_recall_'))
-		expect(cuePresetIds).toHaveLength(CUE_LIST_COUNT)
+		expect(cuePresetIds).toHaveLength(CUE_LISTS_PER_BANK)
 		const cue0 = moduleInstance.presetDefinitions.cue_recall_0 as CompanionButtonPresetDefinition
 		expect(cue0.steps[0].down[0].options).toMatchObject({ recallId: 0 })
+		expect(moduleInstance.presetDefinitions[`cue_recall_${CUE_LISTS_PER_BANK - 1}`]).toBeDefined()
+		expect(moduleInstance.presetDefinitions[`cue_recall_${CUE_LISTS_PER_BANK}`]).toBeUndefined()
 	})
 
 	it('creates scene control and MIDI transport presets', () => {

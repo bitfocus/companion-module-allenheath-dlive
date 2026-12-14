@@ -90,11 +90,13 @@ describe('channel name subscription lifecycle', () => {
 		expect(definitions.has(nameId(0))).toBe(false)
 	})
 
-	it('requests subscribed names again when connection state is refreshed', () => {
+	it('requests each subscribed channel name once when connection state is refreshed', () => {
 		handler.mapFeedback('button', input(0))
+		handler.mapFeedback('fader', input(0, 'fader'))
 		receiveName(0, 'Old Name')
+		requestName.mockClear()
 		handler.requestAllSubscribedValues()
-		expect(requestName).toHaveBeenCalledTimes(2)
+		expect(requestName.mock.calls).toEqual([['input', 0]])
 		receiveName(0, 'New Name')
 		expect(values.get(nameId(0))).toBe('New Name')
 	})

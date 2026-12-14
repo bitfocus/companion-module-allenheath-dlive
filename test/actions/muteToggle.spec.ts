@@ -185,11 +185,10 @@ describe('muteToggle action', () => {
 		// Should not send mute command
 		expect(processCommandSpy).not.toHaveBeenCalled()
 
-		// Should send 3 SysEx Get commands:
+		// The new subscription sends two SysEx Get commands.
 		// 1. Channel name (from subscribeToParameter)
 		// 2. Mute status (from subscribeToParameter)
-		// 3. Mute status again (from action callback when value not in cache)
-		expect(sendMidiToDliveSpy).toHaveBeenCalledTimes(3)
+		expect(sendMidiToDliveSpy).toHaveBeenCalledTimes(2)
 
 		// First call should be Get Channel Name
 		const channelNameCall = sendMidiToDliveSpy.mock.calls[0][0]
@@ -204,10 +203,5 @@ describe('muteToggle action', () => {
 		expect(muteStatusCall[10]).toBe(0x09) // Mute parameter
 		expect(muteStatusCall[11]).toBe(channelNo) // Channel number
 		expect(muteStatusCall[12]).toBe(0xf7) // SysEx end
-
-		// Third call should also be Get Mute Status (from action callback)
-		const muteStatusCall2 = sendMidiToDliveSpy.mock.calls[2][0]
-		expect(muteStatusCall2[9]).toBe(0x05) // Get command
-		expect(muteStatusCall2[10]).toBe(0x09) // Mute parameter
 	})
 })

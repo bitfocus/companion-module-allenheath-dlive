@@ -41,8 +41,8 @@ describe('FeedbackHandler', () => {
 			// Should be called once with both parameter and channel name variables
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
-				{ variableId: 'dlive_input_1_mute', name: 'dLive: input:0:mute' },
-				{ variableId: 'dlive_input_1_name', name: 'dLive: input:0:name' },
+				{ variableId: 'dlive_input_1_mute', name: 'Input 1 Mute' },
+				{ variableId: 'dlive_input_1_name', name: 'Input 1 Name' },
 			])
 		})
 
@@ -50,7 +50,7 @@ describe('FeedbackHandler', () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 
-			expect(mockModule.log).toHaveBeenCalledWith('debug', 'Feedback feedback1 already subscribed to input:0:mute')
+			expect(mockModule.requestMuteStatus).toHaveBeenCalledTimes(1)
 		})
 
 		it('should track multiple subscriptions to the same path', () => {
@@ -88,8 +88,8 @@ describe('FeedbackHandler', () => {
 
 			// Second call should have the new variables (adding input:1:mute + input:1:name)
 			expect(mockModule.setVariableDefinitions).toHaveBeenNthCalledWith(2, [
-				{ variableId: 'dlive_input_2_mute', name: 'dLive: input:1:mute' },
-				{ variableId: 'dlive_input_2_name', name: 'dLive: input:1:name' },
+				{ variableId: 'dlive_input_2_mute', name: 'Input 2 Mute' },
+				{ variableId: 'dlive_input_2_name', name: 'Input 2 Name' },
 			])
 		})
 	})
@@ -112,8 +112,8 @@ describe('FeedbackHandler', () => {
 
 			// Should still have both variables defined
 			expect(mockModule.setVariableDefinitions).toHaveBeenLastCalledWith([
-				{ variableId: 'dlive_input_1_mute', name: 'dLive: input:0:mute' },
-				{ variableId: 'dlive_input_1_name', name: 'dLive: input:0:name' },
+				{ variableId: 'dlive_input_1_mute', name: 'Input 1 Mute' },
+				{ variableId: 'dlive_input_1_name', name: 'Input 1 Name' },
 			])
 		})
 	})
@@ -225,8 +225,8 @@ describe('FeedbackHandler', () => {
 			// Should have created variable definitions (channel name + parameter)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
-				{ variableId: 'dlive_input_1_fader', name: 'dLive: input:0:fader' },
-				{ variableId: 'dlive_input_1_name', name: 'dLive: input:0:name' },
+				{ variableId: 'dlive_input_1_fader', name: 'Input 1 Fader' },
+				{ variableId: 'dlive_input_1_name', name: 'Input 1 Name' },
 			])
 		})
 
