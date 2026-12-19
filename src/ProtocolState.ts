@@ -11,6 +11,13 @@ export interface ProtocolPath {
 	destinationNote?: number
 	member?: number
 }
+interface HpfReadback {
+	enabled: boolean
+	queried: boolean
+	timer?: ReturnType<typeof setTimeout>
+	completion: Promise<void>
+	finish: () => void
+}
 export const protocolKey = (path: ProtocolPath): string =>
 	[
 		path.parameter,
@@ -24,7 +31,9 @@ export const protocolKey = (path: ProtocolPath): string =>
 /** Additional protocol readback. Only received messages establish state; a send is not an acknowledgement. */
 export class ProtocolState {
 	private readonly values = new Map<string, ProtocolValue>()
-	private readonly hpfReadbacks = new Map<number, ReturnType<typeof setTimeout>>()
+	private readonly hpfReadbacks = new Map<number, HpfReadback>()
+	private readonly pendingReads = new Map<string, (value?: ProtocolValue) => void>()
+	private readonly hpfActions = new Map<number, Promise<void>>()
 	private revision = 0
 	private readonly subscriptions = new Map<string, ProtocolPath>()
 	private bank: number | undefined
@@ -50,29 +59,82 @@ export class ProtocolState {
 		return this.revision
 	}
 
+	/** Keep explicit Sets and read/modify/write toggles ordered for each input. */
+	async runHpfAction(input: number, action: (isCurrent: () => boolean) => Promise<void>): Promise<void> {
+		const revision = this.revision
+		const isCurrent = (): boolean => this.revision === revision
+		const run = async (): Promise<void> => {
+			if (isCurrent()) await action(isCurrent)
+		}
+		const previous = this.hpfActions.get(input)
+		const operation = previous ? previous.then(run, run) : run()
+		this.hpfActions.set(input, operation)
+		try {
+			await operation
+		} finally {
+			if (this.hpfActions.get(input) === operation) this.hpfActions.delete(input)
+		}
+	}
+
+	/** A toggle needs a newly received state, even when a cached value exists. */
+	async readHpf(input: number): Promise<ProtocolValue | undefined> {
+		const revision = this.revision
+		const previous = this.hpfReadbacks.get(input)
+		if (previous) await previous.completion
+		if (revision !== this.revision) return undefined
+
+		const path = { parameter: 'nrpn:49', midiChannel: this.module.baseMidiChannel, note: input }
+		const key = protocolKey(path)
+		return new Promise((resolve) => {
+			const finish = (value?: ProtocolValue): void => {
+				clearTimeout(timer)
+				this.pendingReads.delete(key)
+				resolve(value)
+			}
+			const timer = setTimeout(finish, 1000)
+			this.pendingReads.set(key, finish)
+			this.request(path)
+		})
+	}
+
 	/** Query the HPF after an accepted Set, allowing time for the console to apply it. */
 	verifyHpf(input: number, enabled: boolean): void {
 		const path = { parameter: 'nrpn:49', midiChannel: this.module.baseMidiChannel, note: input }
-		clearTimeout(this.hpfReadbacks.get(input))
-		const schedule = (delay: number, retry: boolean): void => {
-			const timer = setTimeout(() => {
+		this.hpfReadbacks.get(input)?.finish()
+		let complete!: () => void
+		const completion = new Promise<void>((resolve) => {
+			complete = resolve
+		})
+		const readback: HpfReadback = {
+			enabled,
+			queried: false,
+			completion,
+			finish: () => {
+				clearTimeout(readback.timer)
 				this.hpfReadbacks.delete(input)
-				// Always query once after the Set. Retry only if the reported state still differs.
-				const value = this.get(path)
-				if (!retry && typeof value === 'number' && value >= 0x40 === enabled) return
-				this.request(path)
-				if (retry) schedule(400, false)
-			}, delay)
-			timer.unref()
-			this.hpfReadbacks.set(input, timer)
+				complete()
+			},
 		}
-		schedule(100, true)
+		const schedule = (delay: number, callback: () => void): void => {
+			readback.timer = setTimeout(callback, delay)
+			readback.timer.unref()
+		}
+		this.hpfReadbacks.set(input, readback)
+		schedule(100, () => {
+			readback.queried = true
+			schedule(400, () => {
+				schedule(500, readback.finish)
+				this.request(path)
+			})
+			this.request(path)
+		})
 	}
 
 	reset(): void {
 		this.revision++
-		for (const timer of this.hpfReadbacks.values()) clearTimeout(timer)
-		this.hpfReadbacks.clear()
+		for (const readback of this.hpfReadbacks.values()) readback.finish()
+		for (const finish of this.pendingReads.values()) finish()
+		this.hpfActions.clear()
 		this.values.clear()
 		this.bank = undefined
 		this.module.checkFeedbacksById(...this.subscriptions.keys())
@@ -84,6 +146,11 @@ export class ProtocolState {
 	}
 	private update(path: ProtocolPath, value: ProtocolValue): void {
 		const key = protocolKey(path)
+		this.pendingReads.get(key)?.(value)
+		if (path.parameter === 'nrpn:49' && path.midiChannel === this.module.baseMidiChannel && path.note !== undefined) {
+			const readback = this.hpfReadbacks.get(path.note)
+			if (readback?.queried && typeof value === 'number' && value >= 0x40 === readback.enabled) readback.finish()
+		}
 		if (this.values.get(key) === value) return
 		this.values.set(key, value)
 		const ids = Array.from(this.subscriptions)

@@ -28,7 +28,7 @@ describe('connection target action gating', () => {
 
 	const targetActions = [
 		{ id: 'recallScene', name: 'Recall Scene', supported: 'mixrack', options: { scene: 499 } },
-		{ id: 'recallCueList', name: 'Recall Cue List', supported: 'surface', options: { recallId: 1999 } },
+		{ id: 'recallCueList', name: 'Recall Cue', supported: 'surface', options: { recallId: 1999 } },
 		{
 			id: 'goNextPrevious',
 			name: 'Go Next/Previous',

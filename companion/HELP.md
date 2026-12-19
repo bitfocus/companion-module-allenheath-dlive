@@ -9,11 +9,11 @@ The connection accepts the following parameters:
 Whether to connect to the MixRack or the Surface. Some functions are device specific in the dLive MIDI protocol:
 
 - **MixRack only**: Recall Scene
-- **Surface only**: Recall Cue List, Go Next/Previous, Action MIDI Recall
+- **Surface only**: Recall Cue, Go Next/Previous, Action MIDI Recall
 
 Saved buttons keep their action when you change the connection target. If a target-specific action runs on the wrong device type, Companion logs a warning and sends no MIDI. Select a connection to the required target in the button's action settings.
 
-The preset browser offers the first bank of recalls for each target. To use another scene or cue, place a recall preset and edit its action's Scene or Recall ID. You can also add the recall action directly. Both actions offer the full range.
+The preset browser offers one recall template for each supported target. Scene recall defaults to Scene 1 and cue recall defaults to ID 0. To select a different scene or cue, edit the action and button text. Both actions offer the full range.
 
 Saved connections upgraded from v1.0.1 use the previous standard port to infer the target. With a custom port, verify Connect To before using target-specific actions or feedbacks.
 
@@ -41,22 +41,23 @@ The following actions are supported:
 |Fader Level|Set the fader level of a channel|Channel Type, Channel Number, Level|
 |Fader Level Increment|Increment the fader level by a specific dB amount **(requires console feedback)**|Channel Type, Channel Number, Increment Amount|
 |Fader Level Decrement|Decrement the fader level by a specific dB amount **(requires console feedback)**|Channel Type, Channel Number, Decrement Amount|
-|Assign to Main Mix|Assign a channel to the main mix|Channel Type, Channel Number, Assign|
-|Aux / FX / Matrix Send Level|Set the send level from a channel to an aux / fx send / matrix|Channel Type, Channel Number, Destination Channel Type, Destination Channel Number, Level|
-|Input to Group / Aux / Matrix|Send an input to a group / aux / matrix|Input Channel, Destination Channel Type, Destination Channel Number, On|
-|Assign to DCA|Assign a channel to a DCA|Channel Type, Channel Number, DCA, Assign|
-|Assign to Mute Group|Assign a channel to a mute group|Channel Type, Channel Number, Mute Group, Assign|
+|Assign Channel to Main Mix|Assign a channel to the main mix|Channel Type, Channel Number, Assign|
+|Set Send Level|Set the send level from a channel to an aux / fx send / matrix|Channel Type, Channel Number, Destination Channel Type, Destination Channel Number, Level|
+|Assign Input to Group / Aux / Matrix|Assign or unassign an input to a group, aux or matrix|Input Channel, Destination Channel Type, Destination Channel Number, Assign|
+|Assign Channel to DCA|Assign a channel to a DCA|Channel Type, Channel Number, DCA, Assign|
+|Assign Channel to Mute Group|Assign a channel to a mute group|Channel Type, Channel Number, Mute Group, Assign|
 |Set Socket Preamp Gain|Set the preamp gain of a MixRack or DX card socket|Socket Type, Socket Number, Gain|
 |Set Socket Preamp Pad|Enable or disable the pad of a MixRack or DX card socket|Socket Type, Socket Number, Pad|
 |Set Socket Preamp 48v|Enable or disable 48v of a MixRack or DX card socket|Socket Type, Socket Number, 48v|
 |Set Channel Name|Set the name of a channel|Channel Type, Channel Number, Name|
 |Set Channel Colour|Set the colour of a channel|Channel Type, Channel Number, Colour|
 |Recall Scene (MixRack only)|Recall a scene|Scene Number|
-|Recall Cue List (Surface only)|Recall a cue list|Recall ID|
+|Recall Cue (Surface only)|Recall a cue from the cue list by recall ID|Recall ID|
 |Go Next/Previous (Surface only)|Trigger the Go/Next/Previous action using the MIDI CC messages defined in the console settings|Control Number, Control Value|
 |Action MIDI Recall (Surface only)|Trigger a surface Action (e.g. PAFL, Toggle Tuner) using the MIDI CC message set for it in the console Action MIDI Recall settings|Control Number, Control Value|
 |Parametric EQ|Set the type, frequency, width and gain of a parametric EQ band|Channel Type, Channel Number, Band, Type, Frequency, Width, Gain|
-|HPF Frequency|Set the high pass filter frequency of an input channel|Input Channel, Frequency|
+|Set HPF Frequency|Set the high pass filter frequency of an input channel|Input Channel, Frequency|
+|Toggle HPF|Switch an input high pass filter to the opposite state using a fresh console reply|Input Channel|
 |Set HPF On/Off|Enable or disable the high pass filter of an input channel|Input Channel, HPF|
 |Set UFX Global Key|Set the global key for all UFX units|Key|
 |Set UFX Global Scale|Set the global scale for all UFX units|Scale|
@@ -78,6 +79,16 @@ The **Mute Toggle**, **Fader Level Increment**, and **Fader Level Decrement** ac
 - If the console does not reply within the timeout (e.g. the connection is down), the action is skipped and a warning is logged.
 
 **Alternative:** If you configure a feedback for the parameter (e.g., "Channel Muted" or "Fader Level"), the value will already be cached and the first press will work immediately.
+
+## Button presets
+
+- **Recall Scene** (MixRack) defaults to Scene 1. **Recall Cue** (Surface) defaults to recall ID 0. To recall a different scene or cue, edit the action and button text.
+- **Assignments** includes separate assign and unassign buttons for Input 1 to the main mix, DCA 1, mute group 1, and the first mono or stereo group, aux or matrix. Matrix assignment behavior depends on the console and remains to be verified on hardware.
+- **Fader Steps** adjusts the first channel of each fader-capable type by ±1 dB. When changing channels, update the action, feedback and button text together.
+- **Filters** includes an HPF toggle for Input 1. The button turns green when the console reports that the filter is enabled. Each toggle requests its current state and skips the Set when the input does not reply within one second. Rapid presses on the same input wait for the preceding command and its readback. To retarget the button, change its action, feedback and text together.
+- **Preamps** provides separate on and off buttons for MixRack socket 1 by default. Check the socket and connected equipment before using the 48V buttons.
+- **UFX** includes all 12 global keys, both scales and a unit parameter template. Match the MIDI channel and CC settings to your unit before use.
+- **MIDI** includes a custom message template and, on Surface connections, Action MIDI Recall. Edit the example bytes or CC number and value to match your setup before pressing the button.
 
 ## Feedbacks
 

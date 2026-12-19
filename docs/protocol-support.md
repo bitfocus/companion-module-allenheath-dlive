@@ -8,7 +8,7 @@ Every named mixer control family has an existing Set action. This branch adds ex
 | --------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Mute                        | Mute, Mute Toggle, Get Mute Status                       | Existing Channel Muted; received mute status                                  |
 | Fader                       | Fader Level, Increment, Decrement, Get Fader Level       | Existing dB-level condition; raw MIDI comparison                              |
-| Main assignment             | Assign to Main Mix, Get Main Mix Assignment              | Existing Main Mix Assignment now initializes with Get                         |
+| Main assignment             | Assign Channel to Main Mix, Get Main Mix Assignment      | Existing Main Mix Assignment now initializes with Get                         |
 | Aux/FX/matrix sends         | Existing Set; Get Send Level                             | Source/destination level comparison                                           |
 | Input to group/aux          | Existing assignment; Get Assignment                      | Source/destination assigned/enabled comparison                                |
 | DCA / mute-group assignment | Existing assignment actions                              | Per-member assignment, observed NRPN; no query                                |
@@ -17,10 +17,10 @@ Every named mixer control family has an existing Set action. This branch adds ex
 | Channel name                | Set, Get                                                 | Text comparison; existing subscribed-channel name variables                   |
 | Channel colour              | Set, Get                                                 | Colour code comparison (0–7)                                                  |
 | Scenes                      | Recall Scene (MixRack)                                   | Current scene (1–500), bank-aware; no query                                   |
-| Cues                        | Recall Cue List (Surface)                                | Current recall ID (0–1999), bank-aware; no query                              |
+| Cues                        | Recall Cue (Surface)                                     | Current recall ID (0–1999), bank-aware; no query                              |
 | Go/Next/Previous            | Existing configurable CC action                          | Generic last-received MIDI CC comparison; not confirmation of scene execution |
 | PEQ                         | Existing four-parameter Set; Get Parametric EQ Parameter | Select any of 16 band parameters and compare received MIDI value              |
-| HPF frequency / enable      | Set, Get                                                 | Frequency in MIDI units; enabled/disabled comparison                          |
+| HPF frequency / enable      | Set, Toggle, Get                                         | Frequency in MIDI units; enabled/disabled comparison                          |
 | UFX global key / scale      | Existing Set actions                                     | Last-received global CC comparison; no query or guaranteed echo               |
 | UFX unit parameter          | Existing configurable CC action                          | MIDI CC comparison on the unit's configured channel/controller                |
 | MMC                         | Existing MIDI Transport                                  | Last-received MMC command; not playback/record transport state                |
@@ -38,7 +38,7 @@ Existing mute/fader/main-assignment feedback and variable IDs are retained. New 
 - MMC's all-call SysEx format is an assumption inherited from the module; the PDF lists MMC without describing its byte format. Hardware verification remains necessary.
 - The PDF lists stereo aux 1–31 in its channel-selection text but includes channel 32 in the reference table. The existing 32-channel UI is retained.
 - PEQ gain conversion is reviewed separately in #45; it is not changed by this readback addition.
-- HPF frequency feedback uses raw MIDI units. Setting HPF On/Off queries the console afterward to refresh the received state. The proposed scaling change remains held for console verification.
+- HPF frequency feedback uses raw MIDI units. Setting or toggling HPF queries the console afterward to refresh the received state. Toggle requires a fresh state response before issuing a Set; rapid toggles on the same input are ordered and use a new query following the preceding readback. The proposed scaling change remains held for console verification.
 - The existing input-routing action also offers matrix destinations. The PDF explicitly describes group/aux routing; this compatibility behavior remains unverified for matrices. New routing Get/feedback options use documented group/aux destinations.
 - The console is not guaranteed to emit every message it accepts. Event-only feedback reports only what is observed, including messages from external MIDI sources forwarded by the console. A local send alone does not establish that state.
 

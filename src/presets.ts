@@ -1,7 +1,10 @@
-import type { CompanionButtonPresetDefinition, CompanionPresetDefinitions } from '@companion-module/base'
+import type {
+	CompanionButtonPresetDefinition,
+	CompanionOptionValues,
+	CompanionPresetDefinitions,
+} from '@companion-module/base'
 
 import {
-	CUE_LISTS_PER_BANK,
 	DCA_COUNT,
 	FX_RETURN_COUNT,
 	INPUT_CHANNEL_COUNT,
@@ -11,15 +14,17 @@ import {
 	MONO_FX_SEND_COUNT,
 	MONO_GROUP_COUNT,
 	MONO_MATRIX_COUNT,
-	SCENES_PER_BANK,
 	STEREO_AUX_COUNT,
 	STEREO_FX_SEND_COUNT,
 	STEREO_GROUP_COUNT,
 	STEREO_MATRIX_COUNT,
 	STEREO_UFX_RETURN_COUNT,
 	STEREO_UFX_SEND_COUNT,
+	UFX_KEY_CHOICES,
+	UFX_SCALE_CHOICES,
 } from './constants.js'
 import type { ModuleInstance } from './main.js'
+import { prependPrefix } from './utils/index.js'
 
 /**
  * Channel type configuration for preset generation
@@ -369,67 +374,6 @@ function createMuteButtonPreset(config: ChannelTypeConfig, connectionLabel: stri
 }
 
 /**
- * Creates a scene recall preset (MixRack targets only)
- * @param sceneIndex 0-based scene index (0 = scene 1)
- */
-function createSceneRecallPreset(sceneIndex: number): CompanionButtonPresetDefinition {
-	const sceneNum = sceneIndex + 1 // 1-based for display
-	return {
-		type: 'button',
-		category: 'Scenes',
-		name: `Recall Scene ${sceneNum}`,
-		style: {
-			text: `Scene\\n${sceneNum}`,
-			size: 14,
-			color: 0xffffff,
-			bgcolor: 0x333333,
-		},
-		steps: [
-			{
-				down: [
-					{
-						actionId: 'recallScene',
-						options: { scene: sceneIndex },
-					},
-				],
-				up: [],
-			},
-		],
-		feedbacks: [],
-	}
-}
-
-/**
- * Creates a cue list recall preset (Surface targets only)
- * @param recallId Recall ID (displayed 0-based, matching the console)
- */
-function createCueRecallPreset(recallId: number): CompanionButtonPresetDefinition {
-	return {
-		type: 'button',
-		category: 'Cue Lists',
-		name: `Recall Cue ID ${recallId}`,
-		style: {
-			text: `Cue\\n${recallId}`,
-			size: 14,
-			color: 0xffffff,
-			bgcolor: 0x333333,
-		},
-		steps: [
-			{
-				down: [
-					{
-						actionId: 'recallCueList',
-						options: { recallId },
-					},
-				],
-				up: [],
-			},
-		],
-		feedbacks: [],
-	}
-}
-
-/**
  * Creates a Go/Next/Previous scene control preset (Surface targets only).
  * The CC number and value must be edited to match the console's
  * Utility / Control / MIDI settings - the console defines them, not the protocol.
@@ -489,16 +433,136 @@ function createMidiTransportPreset(commandId: number, label: string): CompanionB
 	}
 }
 
+function actionButton(
+	category: string,
+	name: string,
+	text: string,
+	actionId: string,
+	options: CompanionOptionValues,
+): CompanionButtonPresetDefinition {
+	return {
+		type: 'button',
+		category,
+		name,
+		style: { text, size: 'auto', color: WHITE_TEXT, bgcolor: 0x333333 },
+		steps: [{ down: [{ actionId, options }], up: [] }],
+		feedbacks: [],
+	}
+}
+
+function addControlPresets(presets: CompanionPresetDefinitions, connectionLabel: string): void {
+	const input = { ...createBaseOptions(), channelType: 'input' }
+	const hpf = actionButton('Filters', 'Toggle Input 1 HPF', 'In 1\\nHPF', 'toggleHpf', { input: 0 })
+	hpf.feedbacks.push({
+		feedbackId: 'protocol_hpfEnabled',
+		options: { ...input, expected: true },
+		style: { bgcolor: 0x008000, color: WHITE_TEXT },
+	})
+	presets.hpf_toggle = hpf
+
+	const destination = Object.fromEntries(
+		Object.keys(createBaseOptions()).map((key) => [prependPrefix(key, 'destination'), 0]),
+	)
+	for (const enabled of [true, false]) {
+		const state = enabled ? 'on' : 'off'
+		const verb = enabled ? 'Assign' : 'Unassign'
+		const direction = enabled ? 'to' : 'from'
+		const assignment = (id: string, label: string, actionId: string, options: CompanionOptionValues) => {
+			presets[`assign_${id}_${state}`] = actionButton(
+				'Assignments',
+				`${verb} Input 1 ${direction} ${label}`,
+				`In 1\\n${label}\\n${state.toUpperCase()}`,
+				actionId,
+				options,
+			)
+		}
+		assignment('main', 'Main Mix', 'assignToMainMix', { ...input, assign: enabled })
+		assignment('dca', 'DCA 1', 'dcaAssign', { ...input, destinationDca: 0, assign: enabled })
+		assignment('mute_group', 'Mute Group 1', 'muteGroupAssign', { ...input, destinationMuteGroup: 0, assign: enabled })
+		for (const config of CHANNEL_TYPES) {
+			if (!['Groups', 'Auxes', 'Matrices'].includes(config.category)) continue
+			assignment(config.channelType, `${config.displayName} 1`, 'inputToGroupAuxOn', {
+				...destination,
+				input: 0,
+				destinationChannelType: config.channelType,
+				on: enabled,
+			})
+		}
+		presets[`socket_48v_${state}`] = actionButton(
+			'Preamps',
+			`Set MixRack Socket 1 48V ${state}`,
+			`Socket 1\\n48V ${state.toUpperCase()}`,
+			'setSocketPreamp48v',
+			{
+				socketType: 'mixrack_sockets_1_to_64',
+				mixrackSockets1To64: 0,
+				mixrackDx1To2: 0,
+				mixrackDx3To4: 0,
+				phantom: enabled,
+			},
+		)
+	}
+	for (const config of CHANNEL_TYPES) {
+		for (const direction of ['increment', 'decrement']) {
+			const up = direction === 'increment'
+			const channel = { ...createBaseOptions(), channelType: config.channelType }
+			const button = actionButton(
+				'Fader Steps',
+				`${config.displayName} 1 ${up ? '+' : '-'}1 dB`,
+				`$(${connectionLabel}:dlive_${config.variablePrefix}_1_name)\\n${up ? '+' : '-'}1 dB`,
+				up ? 'faderLevelIncrement' : 'faderLevelDecrement',
+				{ ...channel, [direction]: 1 },
+			)
+			button.previewStyle = { text: button.name }
+			button.feedbacks.push({
+				feedbackId: 'fader_level',
+				options: { ...channel, condition: 'gte', level: 125 },
+				style: { bgcolor: 0xff8000, color: BLACK_TEXT },
+			})
+			presets[`fader_${direction}_${config.channelType}`] = button
+		}
+	}
+	for (const { id, label } of UFX_KEY_CHOICES) {
+		presets[`ufx_key_${id}`] = actionButton(
+			'UFX',
+			`Set UFX Global Key to ${label}`,
+			`UFX Key\\n${label}`,
+			'setUfxGlobalKey',
+			{ key: id },
+		)
+	}
+	for (const { id, label } of UFX_SCALE_CHOICES) {
+		presets[`ufx_scale_${id}`] = actionButton(
+			'UFX',
+			`Set UFX Global Scale to ${label}`,
+			`UFX\\n${label}`,
+			'setUfxGlobalScale',
+			{ scale: id },
+		)
+	}
+	presets.ufx_unit_parameter = actionButton(
+		'UFX',
+		'Set UFX Unit Parameter (edit channel and CC)',
+		'UFX\\nParam',
+		'setUfxUnitParameter',
+		{ midiChannel: 1, controlNumber: 0, controlValue: 0 },
+	)
+	presets.custom_midi = actionButton('MIDI', 'Send Custom MIDI Message (edit bytes)', 'Custom\\nMIDI', 'customMidi', {
+		message: 'B1 00 7F',
+	})
+}
+
 /**
  * Updates the preset definitions for the module.
  * Scene, cue and Go/Next/Previous presets follow the configured connection target.
- * Scene recall is MixRack only. Cue list recall and Go/Next/Previous are Surface only.
+ * Scene recall is MixRack only. Cue recall, Action MIDI Recall and Go/Next/Previous are Surface only.
  * @param instance Module instance
  */
 export function UpdatePresets(instance: ModuleInstance): void {
 	const presets: CompanionPresetDefinitions = {}
 	const target = instance.config?.target
 	const connectionLabel = instance.label
+	addControlPresets(presets, connectionLabel)
 
 	// Generate a rotary knob preset for every channel of each channel type,
 	// and a mute button preset per channel type
@@ -513,18 +577,20 @@ export function UpdatePresets(instance: ModuleInstance): void {
 		presets[`mute_button_${config.channelType}`] = createMuteButtonPreset(config, connectionLabel)
 	}
 
-	// Scene recall presets (MixRack only)
+	// Scenes are displayed starting at 1, while cue recall IDs start at 0.
 	if (target !== 'surface') {
-		for (let sceneIndex = 0; sceneIndex < SCENES_PER_BANK; sceneIndex++) {
-			presets[`scene_recall_${sceneIndex + 1}`] = createSceneRecallPreset(sceneIndex)
-		}
+		presets.scene_recall_1 = actionButton('Scenes', 'Recall Scene', 'Scene\\n1', 'recallScene', { scene: 0 })
 	}
 
-	// Cue list recall and Go/Next/Previous presets (Surface only)
 	if (target !== 'mixrack') {
-		for (let recallId = 0; recallId < CUE_LISTS_PER_BANK; recallId++) {
-			presets[`cue_recall_${recallId}`] = createCueRecallPreset(recallId)
-		}
+		presets.cue_recall_0 = actionButton('Cue Lists', 'Recall Cue', 'Cue\\n0', 'recallCueList', { recallId: 0 })
+		presets.action_midi_recall = actionButton(
+			'MIDI',
+			'Action MIDI Recall (set CC to match Surface)',
+			'Action\\nMIDI',
+			'actionMidiRecall',
+			{ controlNumber: 0, controlValue: 0 },
+		)
 		presets.scene_control_go = createGoNextPreviousPreset('Scene Go', 'GO')
 		presets.scene_control_next = createGoNextPreviousPreset('Scene Next', 'NEXT')
 		presets.scene_control_previous = createGoNextPreviousPreset('Scene Previous', 'PREV')

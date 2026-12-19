@@ -34,6 +34,15 @@ import {
 } from './utils/index.js'
 import * as validators from './validators/index.js'
 
+const inputSelector = () => ({
+	type: 'dropdown' as const,
+	label: 'Input Channel',
+	id: 'input',
+	default: 0,
+	choices: makeDropdownChoices('Input Channel', INPUT_CHANNEL_COUNT),
+	minChoicesForSearch: 0,
+})
+
 export const UpdateActions = (companionModule: ModuleInstance): void => {
 	const actionDefinitions: CompanionActionDefinitions = {
 		...protocolQueryActions(companionModule),
@@ -282,7 +291,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		assignToMainMix: {
-			name: 'Assign a channel to the main mix',
+			name: 'Assign Channel to Main Mix',
 			options: [
 				...getChannelSelectOptions({
 					include: ['input', 'mono_group', 'stereo_group', 'fx_return', 'stereo_ufx_return'],
@@ -307,7 +316,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		auxFxMatrixSendLevel: {
-			name: 'Aux / FX / Matrix Send Level',
+			name: 'Set Send Level',
 			description: 'Set the send level from a channel to an aux / fx send / matrix',
 			options: [
 				...getChannelSelectOptions({
@@ -350,8 +359,8 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		inputToGroupAuxOn: {
-			name: 'Input to Group / Aux / Matrix',
-			description: 'Send an input to a group / aux / matrix',
+			name: 'Assign Input to Group / Aux / Matrix',
+			description: 'Assign or unassign an input to a group, aux or matrix',
 			options: [
 				{
 					type: 'dropdown',
@@ -367,7 +376,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				}),
 				{
 					type: 'checkbox',
-					label: 'On',
+					label: 'Assign',
 					id: 'on',
 					default: true,
 				},
@@ -387,7 +396,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		dcaAssign: {
-			name: 'Assign to DCA',
+			name: 'Assign Channel to DCA',
 			description: 'Assign a channel to a DCA',
 			options: [
 				...getChannelSelectOptions({
@@ -422,7 +431,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		muteGroupAssign: {
-			name: 'Assign to Mute Group',
+			name: 'Assign Channel to Mute Group',
 			description: 'Assign a channel to a mute group',
 			options: [
 				...getChannelSelectOptions({
@@ -615,22 +624,22 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		recallCueList: {
-			name: 'Recall Cue List',
-			description: 'Recall a cue list on a Surface connection',
+			name: 'Recall Cue (Surface Only)',
+			description: 'Recall a cue from the cue list by recall ID on a Surface connection',
 			options: [
 				{
 					type: 'dropdown',
 					label: 'Recall ID',
 					id: 'recallId',
 					default: 0,
-					// cue list IDs on the dLive start at 0 not 1 so we need to offset the label by -1
+					// Cue recall IDs start at 0, so offset the label by -1.
 					choices: makeDropdownChoices('ID', CUE_LIST_COUNT, { labelOffset: -1 }),
 					minChoicesForSearch: 0,
 				},
 			],
 			callback: async (action) => {
 				if (companionModule.config?.target === 'mixrack') {
-					companionModule.log('warn', 'Recall Cue List requires a Surface connection')
+					companionModule.log('warn', 'Recall Cue requires a Surface connection')
 					return
 				}
 				const { options } = validators.parseRecallCueListAction(action)
@@ -920,17 +929,10 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 		},
 
 		hpfFrequency: {
-			name: 'HPF Frequency',
+			name: 'Set HPF Frequency',
 			description: 'Set the high pass filter frequency of an input channel',
 			options: [
-				{
-					type: 'dropdown',
-					label: 'Input Channel',
-					id: 'input',
-					default: 0,
-					choices: makeDropdownChoices('Input Channel', INPUT_CHANNEL_COUNT),
-					minChoicesForSearch: 0,
-				},
+				inputSelector(),
 				{
 					type: 'dropdown',
 					label: 'Frequency',
@@ -951,18 +953,35 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			},
 		},
 
+		toggleHpf: {
+			name: 'Toggle HPF',
+			description: 'Read the input high pass filter state from the console and switch it on or off.',
+			options: [inputSelector()],
+			callback: async (action) => {
+				const input = validators.channelOptions.input.parse(action.options.input)
+				await companionModule.protocolState.runHpfAction(input, async (isCurrent) => {
+					const value = await companionModule.protocolState.readHpf(input)
+					if (!isCurrent()) return
+					if (typeof value !== 'number') {
+						companionModule.log(
+							'warn',
+							`Skipped HPF toggle for input ${input + 1} because no fresh state was available`,
+						)
+						return
+					}
+					await companionModule.processCommand({
+						command: 'set_hpf_on_off',
+						params: { channelNo: input, shouldEnable: value < 0x40 },
+					})
+				})
+			},
+		},
+
 		setHpfOnOff: {
 			name: 'Set HPF On/Off',
 			description: 'Enable or disable the high pass filter of an input channel',
 			options: [
-				{
-					type: 'dropdown',
-					label: 'Input Channel',
-					id: 'input',
-					default: 0,
-					choices: makeDropdownChoices('Input Channel', INPUT_CHANNEL_COUNT),
-					minChoicesForSearch: 0,
-				},
+				inputSelector(),
 				{
 					type: 'checkbox',
 					label: 'HPF',
@@ -972,12 +991,14 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetHpfOnOffAction(action)
-				await companionModule.processCommand({
-					command: 'set_hpf_on_off',
-					params: {
-						channelNo: options.input,
-						shouldEnable: options.hpf,
-					},
+				await companionModule.protocolState.runHpfAction(options.input, async () => {
+					await companionModule.processCommand({
+						command: 'set_hpf_on_off',
+						params: {
+							channelNo: options.input,
+							shouldEnable: options.hpf,
+						},
+					})
 				})
 			},
 		},

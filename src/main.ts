@@ -618,6 +618,8 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 					])
 					if (sent && revision === this.protocolState.connectionRevision) {
 						this.protocolState.verifyHpf(channelNo, shouldEnable)
+					} else if (!sent) {
+						this.log('warn', `HPF command not sent for input ${channelNo + 1}`)
 					}
 					break
 				}

@@ -27,8 +27,7 @@ export function GetConfigFields(): SomeCompanionConfigField[] {
 			id: 'target',
 			label: 'Connect To',
 			width: 6,
-			tooltip:
-				'Some functions are device specific: scene recall is MixRack only; cue list recall and Go/Next/Previous are Surface only',
+			tooltip: 'Scene recall is MixRack only. Cue recall, Go/Next/Previous and Action MIDI Recall are Surface only.',
 			default: DEFAULT_CONNECTION_TARGET,
 			choices: CONNECTION_TARGET_CHOICES,
 		},
