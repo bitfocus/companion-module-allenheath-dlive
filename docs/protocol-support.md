@@ -30,7 +30,7 @@ For numeric readback feedback, use Equal / At least / At most. Labels explicitly
 
 Assignments are tracked independently by DCA or mute-group member. Routing levels/assignments are keyed by source and destination. Scene/cue feedback waits for a bank select before interpreting Program Change and is cleared on reconnect. Generic CC feedback also supports MIDI strips and UFX unit mappings outside the console's five-channel block. Do not overlap configured UFX MIDI channels with that block.
 
-Existing mute/fader/main-assignment feedback and variable IDs are retained. New feedbacks use the `protocol_` ID prefix; Get actions use `get_`. New parameter feedbacks do not yet create additional Companion variables. Unlike new received-only feedback, the legacy mute/fader/main-assignment cache still updates optimistically after a Set action; disconnect/reconnect clears it.
+Existing mute/fader/main-assignment feedback and variable IDs are retained. New feedbacks use the `protocol_` ID prefix; Get actions use `get_`. New parameter feedbacks do not yet create additional Companion variables. Unlike new received-only feedback, the legacy mute/fader/main-assignment cache updates optimistically after an accepted TCP write; disconnect/reconnect clears it.
 
 ## Specification and interoperability boundaries
 
@@ -38,7 +38,7 @@ Existing mute/fader/main-assignment feedback and variable IDs are retained. New 
 - MMC's all-call SysEx format is an assumption inherited from the module; the PDF lists MMC without describing its byte format. Hardware verification remains necessary.
 - The PDF lists stereo aux 1–31 in its channel-selection text but includes channel 32 in the reference table. The existing 32-channel UI is retained.
 - PEQ gain conversion is reviewed separately in #45; it is not changed by this readback addition.
-- HPF labels and scaling are unchanged in this branch; frequency feedback uses raw MIDI units. The proposed scaling change remains held for console verification.
+- HPF frequency feedback uses raw MIDI units. Setting HPF On/Off queries the console afterward to refresh the received state. The proposed scaling change remains held for console verification.
 - The existing input-routing action also offers matrix destinations. The PDF explicitly describes group/aux routing; this compatibility behavior remains unverified for matrices. New routing Get/feedback options use documented group/aux destinations.
 - The console is not guaranteed to emit every message it accepts. Event-only feedback reports only what is observed, including messages from external MIDI sources forwarded by the console. A local send alone does not establish that state.
 

@@ -43,8 +43,8 @@ export class MockModuleInstance extends ModuleInstance {
 		return
 	}
 
-	sendMidiToDlive(_midiData: number[]): void {
-		return
+	async sendMidiToDlive(_midiData: number[]): Promise<boolean> {
+		return true
 	}
 
 	log(): void {

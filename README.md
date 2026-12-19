@@ -14,11 +14,13 @@ For development, run the Typescript compiler in watch mode:
 yarn dev
 ```
 
-To run the test suite using Jest in watch mode:
+To run the test suite once:
 
 ```bash
 yarn test
 ```
+
+Use `yarn test:watch` for watch mode.
 
 To make the development module visible in the Companion modules list, set up a development folder as detailed in [the Companion documentation](https://companion.free/for-developers/module-development/local-modules) and copy this entire project into it.
 
@@ -51,4 +53,4 @@ Thanks to Andrew Broughton, Jeffrey Davidsz and anyone else who contributed to t
 
 ## Local development
 
-See [local development and testing](docs/local-development.md) for installation, Companion setup, Director checks and the TCP fixture. After installing dependencies, `npm run check` runs the build, tests and lint; `npm run simulate` starts the fixture without requiring a global Yarn command.
+See [local development and testing](docs/local-development.md) for installation, Companion setup, Director checks and the TCP fixture. After installing dependencies, `yarn check` runs the build, tests and lint; `yarn simulate` starts the fixture.

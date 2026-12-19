@@ -5,17 +5,18 @@
 	"scripts": {
 		"postinstall": "husky",
 		"format": "prettier -w .",
-		"package": "npm run build && companion-module-build",
-		"build": "rimraf dist && npm run build:main",
+		"package": "run build && companion-module-build",
+		"build": "rimraf dist && run build:main",
 		"build:main": "tsc -p tsconfig.build.json",
 		"dev": "tsc -p tsconfig.build.json --watch",
 		"lint:raw": "eslint",
-		"lint": "npm run lint:raw -- .",
-		"test": "jest --watchAll",
+		"lint": "run lint:raw .",
+		"test": "jest",
 		"test:ci": "jest",
-		"check": "npm run build && npm run test:ci -- --runInBand && npm run lint",
-		"simulate": "npm run build && node scripts/dlive-simulator.mjs",
-		"test:simulator": "npm run build && node scripts/simulator-smoke.mjs"
+		"check": "run build && run test:ci --runInBand && run lint",
+		"simulate": "run build && node scripts/dlive-simulator.mjs",
+		"test:simulator": "run build && node scripts/simulator-smoke.mjs",
+		"test:watch": "jest --watchAll"
 	},
 	"license": "MIT",
 	"repository": {
@@ -37,7 +38,7 @@
 		]
 	},
 	"dependencies": {
-		"@companion-module/base": "^1.12.0",
+		"@companion-module/base": "~1.14.1",
 		"lodash": "^4.18.1",
 		"zod": "^4.6.6"
 	},
@@ -45,7 +46,7 @@
 		"@companion-module/tools": "^2.8.0",
 		"@types/jest": "^30.0.0",
 		"@types/lodash": "^4",
-		"@types/node": "^25.0.3",
+		"@types/node": "^22.19.3",
 		"eslint": "^9.39.2",
 		"eslint-plugin-simple-import-sort": "^12.1.1",
 		"husky": "^9.1.7",
@@ -55,7 +56,8 @@
 		"rimraf": "^6.1.2",
 		"ts-jest": "^29.4.6",
 		"ts-node": "^10.9.2",
-		"typescript": "^5.9.3",
+		"typescript": "~5.9.3",
 		"typescript-eslint": "^8.50.0"
-	}
+	},
+	"type": "module"
 }

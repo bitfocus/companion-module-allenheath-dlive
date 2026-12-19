@@ -24,4 +24,4 @@ const addConnectionTargetUpgrade: CompanionStaticUpgradeScript<Record<string, un
 	return { updatedConfig, updatedActions: [], updatedFeedbacks: [] }
 }
 
-export const UpgradeScripts = [addConnectionTargetUpgrade]
+export const UpgradeScripts: CompanionStaticUpgradeScript<Record<string, unknown>>[] = [addConnectionTargetUpgrade]

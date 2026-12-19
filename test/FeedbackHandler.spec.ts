@@ -1,6 +1,8 @@
 import { type DLiveParameterPath, FeedbackHandler, pathKey } from '../src/FeedbackHandler.js'
 import type { ModuleInstance } from '../src/main.js'
 
+const nextTurn = async () => new Promise<void>((resolve) => setImmediate(resolve))
+
 const input1Mute: DLiveParameterPath = { channelType: 'input', channelNo: 0, parameter: 'mute' }
 const input2Mute: DLiveParameterPath = { channelType: 'input', channelNo: 1, parameter: 'mute' }
 const input1Fader: DLiveParameterPath = { channelType: 'input', channelNo: 0, parameter: 'fader' }
@@ -35,15 +37,38 @@ describe('FeedbackHandler', () => {
 	})
 
 	describe('mapFeedback', () => {
-		it('should subscribe to a parameter path', () => {
+		it('should subscribe to a parameter path', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 
+			await nextTurn()
 			// Should be called once with both parameter and channel name variables
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
 				{ variableId: 'dlive_input_1_mute', name: 'Input 1 Mute' },
 				{ variableId: 'dlive_input_1_name', name: 'Input 1 Name' },
 			])
+		})
+
+		it('publishes several subscriptions together, with definitions before immediate MIDI values', async () => {
+			feedbackHandler.mapFeedback('first', input1Mute)
+			feedbackHandler.mapFeedback('second', input1Fader)
+			feedbackHandler.mapFeedback('third', input2Mute)
+			feedbackHandler.processMidiData(Buffer.from([0x90, 0x00, 0x7f]))
+			expect(mockModule.setVariableDefinitions).not.toHaveBeenCalled()
+			expect(mockModule.setVariableValues).not.toHaveBeenCalled()
+			await nextTurn()
+			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
+			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
+				{ variableId: 'dlive_input_1_mute', name: 'Input 1 Mute' },
+				{ variableId: 'dlive_input_1_fader', name: 'Input 1 Fader' },
+				{ variableId: 'dlive_input_2_mute', name: 'Input 2 Mute' },
+				{ variableId: 'dlive_input_1_name', name: 'Input 1 Name' },
+				{ variableId: 'dlive_input_2_name', name: 'Input 2 Name' },
+			])
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(expect.objectContaining({ dlive_input_1_mute: true }))
+			expect(mockModule.setVariableDefinitions.mock.invocationCallOrder[0]).toBeLessThan(
+				mockModule.setVariableValues.mock.invocationCallOrder[0],
+			)
 		})
 
 		it('should not subscribe twice to the same path', () => {
@@ -53,19 +78,21 @@ describe('FeedbackHandler', () => {
 			expect(mockModule.requestMuteStatus).toHaveBeenCalledTimes(1)
 		})
 
-		it('should track multiple subscriptions to the same path', () => {
+		it('should track multiple subscriptions to the same path', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 			feedbackHandler.mapFeedback('feedback2', input1Mute)
 
+			await nextTurn()
 			// Should only update variables once (for the first subscription)
 			// Second subscription increments usage count but doesn't update variables
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
 		})
 
-		it('should handle feedback path changes (re-subscription)', () => {
+		it('should handle feedback path changes (re-subscription)', async () => {
 			// Subscribe to input 0
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 
+			await nextTurn()
 			// Clear mocks to track new calls
 			jest.clearAllMocks()
 
@@ -78,16 +105,10 @@ describe('FeedbackHandler', () => {
 				'Feedback feedback1 changing from input:0:mute to input:1:mute',
 			)
 
-			// Should update variables twice:
-			// 1st call: empty array (after removing input:0:mute)
-			// 2nd call: input:1:mute + input:1:name (after subscribing to input:1:mute)
-			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(2)
-
-			// First call should have empty array (removing input:0:mute)
-			expect(mockModule.setVariableDefinitions).toHaveBeenNthCalledWith(1, [])
-
-			// Second call should have the new variables (adding input:1:mute + input:1:name)
-			expect(mockModule.setVariableDefinitions).toHaveBeenNthCalledWith(2, [
+			// The unsubscribe and replacement are coalesced in one publication.
+			await nextTurn()
+			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
+			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
 				{ variableId: 'dlive_input_2_mute', name: 'Input 2 Mute' },
 				{ variableId: 'dlive_input_2_name', name: 'Input 2 Name' },
 			])
@@ -95,21 +116,24 @@ describe('FeedbackHandler', () => {
 	})
 
 	describe('removeFeedback', () => {
-		it('should unsubscribe when all feedbacks are removed', () => {
+		it('should unsubscribe when all feedbacks are removed', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
+			await nextTurn()
 			feedbackHandler.removeFeedback('feedback1', input1Mute)
+			await nextTurn()
 
-			// Should update variables twice (once on subscribe with parameter + channel name, once on unsubscribe)
+			// Existing definitions are removed in the next batch.
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(2)
 			// Last call should have empty array
 			expect(mockModule.setVariableDefinitions).toHaveBeenLastCalledWith([])
 		})
 
-		it('should keep subscription if other feedbacks still need it', () => {
+		it('should keep subscription if other feedbacks still need it', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
 			feedbackHandler.mapFeedback('feedback2', input1Mute)
 			feedbackHandler.removeFeedback('feedback1', input1Mute)
 
+			await nextTurn()
 			// Should still have both variables defined
 			expect(mockModule.setVariableDefinitions).toHaveBeenLastCalledWith([
 				{ variableId: 'dlive_input_1_mute', name: 'Input 1 Mute' },
@@ -137,31 +161,38 @@ describe('FeedbackHandler', () => {
 	})
 
 	describe('processMidiData', () => {
-		beforeEach(() => {
+		beforeEach(async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Mute)
+			await nextTurn()
 		})
 
-		it('should parse Note On message for mute status (muted)', () => {
+		it('should parse Note On message for mute status (muted)', async () => {
 			const midiData = Buffer.from([0x90, 0x00, 0x7f]) // Note On, channel 1, note 0, velocity 127
 			feedbackHandler.processMidiData(midiData)
 
 			expect(mockModule.checkFeedbacksById).toHaveBeenCalledWith('feedback1')
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_mute: true,
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_mute: true,
+				}),
+			)
 		})
 
-		it('should parse Note On message for mute status (unmuted)', () => {
+		it('should parse Note On message for mute status (unmuted)', async () => {
 			const midiData = Buffer.from([0x90, 0x00, 0x3f]) // Note On, channel 1, note 0, velocity 63
 			feedbackHandler.processMidiData(midiData)
 
 			expect(mockModule.checkFeedbacksById).toHaveBeenCalledWith('feedback1')
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_mute: false,
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_mute: false,
+				}),
+			)
 		})
 
-		it('should parse Control Change NRPN for fader level', () => {
+		it('should parse Control Change NRPN for fader level', async () => {
 			feedbackHandler.mapFeedback('feedback2', input1Fader)
 
 			// NRPN message for fader level (0x64 = 100 decimal = -3.6 dB)
@@ -169,12 +200,16 @@ describe('FeedbackHandler', () => {
 			feedbackHandler.processMidiData(midiData)
 
 			expect(mockModule.checkFeedbacksById).toHaveBeenCalledWith('feedback2')
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_fader: '-3.6',
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_fader: '-3.6',
+				}),
+			)
 		})
 
-		it('should ignore messages for unsubscribed parameters', () => {
+		it('should ignore messages for unsubscribed parameters', async () => {
+			await nextTurn()
 			// Clear mocks from beforeEach setup (which sets default channel name)
 			jest.clearAllMocks()
 
@@ -182,15 +217,17 @@ describe('FeedbackHandler', () => {
 			const midiData = Buffer.from([0x90, 0x01, 0x7f])
 			feedbackHandler.processMidiData(midiData)
 
+			await nextTurn()
 			expect(mockModule.checkFeedbacksById).not.toHaveBeenCalled()
 			expect(mockModule.setVariableValues).not.toHaveBeenCalled()
 		})
 
-		it('should not update if value has not changed', () => {
+		it('should not update if value has not changed', async () => {
 			// First update
 			const midiData1 = Buffer.from([0x90, 0x00, 0x7f])
 			feedbackHandler.processMidiData(midiData1)
 
+			await nextTurn()
 			// Clear mocks
 			jest.clearAllMocks()
 
@@ -198,11 +235,12 @@ describe('FeedbackHandler', () => {
 			const midiData2 = Buffer.from([0x90, 0x00, 0x7f])
 			feedbackHandler.processMidiData(midiData2)
 
+			await nextTurn()
 			expect(mockModule.checkFeedbacksById).not.toHaveBeenCalled()
 			expect(mockModule.setVariableValues).not.toHaveBeenCalled()
 		})
 
-		it('should handle different channel types based on MIDI channel offset', () => {
+		it('should handle different channel types based on MIDI channel offset', async () => {
 			// Subscribe to mono group channel 0 (MIDI channel offset 1)
 			feedbackHandler.mapFeedback('feedback_group', monoGroup1Mute)
 
@@ -211,17 +249,21 @@ describe('FeedbackHandler', () => {
 			feedbackHandler.processMidiData(midiData)
 
 			expect(mockModule.checkFeedbacksById).toHaveBeenCalledWith('feedback_group')
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_mono_group_1_mute: true,
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_mono_group_1_mute: true,
+				}),
+			)
 		})
 	})
 
 	describe('ensureSubscription', () => {
-		it('should create subscription if none exists', () => {
+		it('should create subscription if none exists', async () => {
 			const path = input1Fader
 			feedbackHandler.ensureSubscription(path)
 
+			await nextTurn()
 			// Should have created variable definitions (channel name + parameter)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledTimes(1)
 			expect(mockModule.setVariableDefinitions).toHaveBeenCalledWith([
@@ -230,16 +272,18 @@ describe('FeedbackHandler', () => {
 			])
 		})
 
-		it('should not create duplicate subscription if already subscribed', () => {
+		it('should not create duplicate subscription if already subscribed', async () => {
 			const path = input1Fader
 
 			// First subscription
 			feedbackHandler.mapFeedback('feedback1', path)
+			await nextTurn()
 			jest.clearAllMocks()
 
 			// Ensure subscription should not create another
 			feedbackHandler.ensureSubscription(path)
 
+			await nextTurn()
 			// Should not have called setVariableDefinitions again
 			expect(mockModule.setVariableDefinitions).not.toHaveBeenCalled()
 		})
@@ -259,35 +303,44 @@ describe('FeedbackHandler', () => {
 	})
 
 	describe('fader dB conversion', () => {
-		it('should convert MIDI 0 to -inf', () => {
+		it('should convert MIDI 0 to -inf', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Fader)
 			const midiData = Buffer.from([0xb0, 0x63, 0x00, 0x62, 0x17, 0x06, 0x00])
 			feedbackHandler.processMidiData(midiData)
 
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_fader: '-inf',
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_fader: '-inf',
+				}),
+			)
 		})
 
-		it('should convert MIDI 127 to +10.0 dB', () => {
+		it('should convert MIDI 127 to +10.0 dB', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Fader)
 			const midiData = Buffer.from([0xb0, 0x63, 0x00, 0x62, 0x17, 0x06, 0x7f])
 			feedbackHandler.processMidiData(midiData)
 
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_fader: '+10.0',
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_fader: '+10.0',
+				}),
+			)
 		})
 
-		it('should convert MIDI 107 (nominally 0 dB) correctly', () => {
+		it('should convert MIDI 107 (nominally 0 dB) correctly', async () => {
 			feedbackHandler.mapFeedback('feedback1', input1Fader)
 			const midiData = Buffer.from([0xb0, 0x63, 0x00, 0x62, 0x17, 0x06, 0x6b])
 			feedbackHandler.processMidiData(midiData)
 
 			// MIDI 107 calculates to -0.1 dB due to rounding in the conversion formula
-			expect(mockModule.setVariableValues).toHaveBeenCalledWith({
-				dlive_input_1_fader: '-0.1',
-			})
+			await nextTurn()
+			expect(mockModule.setVariableValues).toHaveBeenCalledWith(
+				expect.objectContaining({
+					dlive_input_1_fader: '-0.1',
+				}),
+			)
 		})
 	})
 })

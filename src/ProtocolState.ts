@@ -24,6 +24,8 @@ export const protocolKey = (path: ProtocolPath): string =>
 /** Additional protocol readback. Only received messages establish state; a send is not an acknowledgement. */
 export class ProtocolState {
 	private readonly values = new Map<string, ProtocolValue>()
+	private readonly hpfReadbacks = new Map<number, ReturnType<typeof setTimeout>>()
+	private revision = 0
 	private readonly subscriptions = new Map<string, ProtocolPath>()
 	private bank: number | undefined
 	private readonly resolvers = new Map<string, () => ProtocolPath>()
@@ -44,7 +46,33 @@ export class ProtocolState {
 	get(path: ProtocolPath): ProtocolValue | undefined {
 		return this.values.get(protocolKey(path))
 	}
+	get connectionRevision(): number {
+		return this.revision
+	}
+
+	/** Query the HPF after an accepted Set, allowing time for the console to apply it. */
+	verifyHpf(input: number, enabled: boolean): void {
+		const path = { parameter: 'nrpn:49', midiChannel: this.module.baseMidiChannel, note: input }
+		clearTimeout(this.hpfReadbacks.get(input))
+		const schedule = (delay: number, retry: boolean): void => {
+			const timer = setTimeout(() => {
+				this.hpfReadbacks.delete(input)
+				// Always query once after the Set. Retry only if the reported state still differs.
+				const value = this.get(path)
+				if (!retry && typeof value === 'number' && value >= 0x40 === enabled) return
+				this.request(path)
+				if (retry) schedule(400, false)
+			}, delay)
+			timer.unref()
+			this.hpfReadbacks.set(input, timer)
+		}
+		schedule(100, true)
+	}
+
 	reset(): void {
+		this.revision++
+		for (const timer of this.hpfReadbacks.values()) clearTimeout(timer)
+		this.hpfReadbacks.clear()
 		this.values.clear()
 		this.bank = undefined
 		this.module.checkFeedbacksById(...this.subscriptions.keys())
@@ -83,7 +111,7 @@ export class ProtocolState {
 		) {
 			body = [0x05, 0x0f, parameter === 'send' ? 0x0d : 0x0e, note, destinationMidiChannel, destinationNote]
 		}
-		if (body) this.module.sendMidiToDlive([...SYSEX_HEADER, midiChannel, ...body, 0xf7])
+		if (body) void this.module.sendMidiToDlive([...SYSEX_HEADER, midiChannel, ...body, 0xf7])
 	}
 
 	private validChannel(midiChannel: number, note: number): boolean {

@@ -1,10 +1,8 @@
-import type { CompanionVariableDefinition } from '@companion-module/base'
-
-import { CHANNEL_TYPE_CHOICES } from './constants.js'
 import type { ModuleInstance } from './main.js'
 import { MidiStreamDecoder } from './MidiStreamDecoder.js'
 import { getChannelInfoFromMidi } from './utils/getChannelInfoFromMidi.js'
 import { faderMidiValueToDb } from './utils/index.js'
+import { channelVariableId, DLiveVariables } from './variables.js'
 
 /**
  * Supported value types that can be received from the dLive console
@@ -15,13 +13,6 @@ export type DLiveValueType = number | boolean | string
  * Channel parameters that can be subscribed to on the dLive console
  */
 export type DLiveParameter = 'mute' | 'fader' | 'main_assignment'
-
-const CHANNEL_LABELS = new Map(CHANNEL_TYPE_CHOICES.map(({ id, label }) => [id, label]))
-const PARAMETER_LABELS: Record<DLiveParameter, string> = {
-	mute: 'Mute',
-	fader: 'Fader',
-	main_assignment: 'Main Mix Assignment',
-}
 
 /**
  * Represents a parameter path for subscribing to dLive values
@@ -91,6 +82,7 @@ export class FeedbackHandler {
 	 */
 	private readonly valueCache: Record<string, DLiveValueType> = {}
 	private readonly subscriptions: Record<string, SubscriptionEntry> = {}
+	private readonly variables: DLiveVariables
 
 	/**
 	 * Tracks which channels we've requested names for (to avoid duplicate requests)
@@ -102,6 +94,8 @@ export class FeedbackHandler {
 	 * Pending waiters for values requested from the console, mapped to their path key (see waitForValue)
 	 */
 	private readonly valueWaiters: Map<string, Array<(value: DLiveValueType | null) => void>> = new Map()
+	private readonly actionQueues = new Map<string, Promise<void>>()
+	private connectionRevision = 0
 
 	/**
 	 * Buffer for accumulating MIDI messages that may be split across TCP packets
@@ -115,6 +109,7 @@ export class FeedbackHandler {
 	 */
 	constructor(module: ModuleInstance) {
 		this.module = module
+		this.variables = new DLiveVariables(module, () => Object.values(this.subscriptions).map(({ path }) => path))
 	}
 
 	/**
@@ -177,7 +172,7 @@ export class FeedbackHandler {
 		if (subscription.usages === 0) {
 			delete this.subscriptions[key]
 			this.unsubscribeFromParameter(actualPath)
-			this.updateVariables()
+			this.variables.definitionsChanged()
 		}
 	}
 
@@ -198,6 +193,41 @@ export class FeedbackHandler {
 		const internalId = `__action_${key}`
 		this.mapFeedback(internalId, path)
 		return true
+	}
+
+	/** Serialize operations on a parameter, including the initial read and the accepted write. */
+	async runParameterAction(
+		path: DLiveParameterPath,
+		action: (isCurrent: () => boolean) => Promise<void>,
+	): Promise<void> {
+		const key = pathKey(path)
+		const revision = this.connectionRevision
+		const previous = this.actionQueues.get(key)
+		const isCurrent = (): boolean => revision === this.connectionRevision
+		const run = async (): Promise<void> => {
+			if (isCurrent()) await action(isCurrent)
+		}
+		const operation = previous ? previous.then(run, run) : run()
+		this.actionQueues.set(key, operation)
+		try {
+			await operation
+		} finally {
+			if (this.actionQueues.get(key) === operation) this.actionQueues.delete(key)
+		}
+	}
+
+	/** Keep the previous received value if a write fails or a newer reply has arrived. */
+	async updateAfterSend(path: DLiveParameterPath, value: DLiveValueType, send: () => Promise<boolean>): Promise<void> {
+		const revision = this.connectionRevision
+		const previous = this.getValue(path)
+		const sent = await send()
+		if (!sent) {
+			this.module.log('warn', `MIDI command not sent for ${pathKey(path)}`)
+			return
+		}
+		if (revision === this.connectionRevision && this.getValue(path) === previous) {
+			this.updateValue(path, value)
+		}
 	}
 
 	/**
@@ -374,8 +404,8 @@ export class FeedbackHandler {
 		// Update companion variable values
 		// Convert fader values to dB for display
 		const variableValue = this.formatVariableValue(path, newValue)
-		const variableId = this.toVariableId(path)
-		this.module.setVariableValues({ [variableId]: variableValue })
+		const variableId = channelVariableId(path.channelType, path.channelNo, path.parameter)
+		this.variables.setValues({ [variableId]: variableValue })
 	}
 
 	/**
@@ -626,7 +656,8 @@ export class FeedbackHandler {
 		}
 
 		// Define the variables for this parameter and channel name
-		this.updateVariables()
+		this.variables.definitionsChanged()
+		this.variables.setValues({ [channelVariableId(channelType, channelNo, parameter)]: '' })
 
 		if (isNewChannelName) {
 			// Set a default placeholder name until the console responds, then request the real name
@@ -751,54 +782,31 @@ export class FeedbackHandler {
 	 */
 	private updateChannelName(channelType: ChannelType, channelNo: number, name: string): void {
 		// Use 1-based channel numbering for variable name
-		const variableId = `dlive_${channelType}_${channelNo + 1}_name`
+		const variableId = channelVariableId(channelType, channelNo, 'name')
 
 		// If the name is empty, use the default name
 		const displayName = name.trim() || this.getDefaultChannelName(channelType, channelNo)
 
-		this.module.setVariableValues({
+		this.variables.setValues({
 			[variableId]: displayName,
 		})
 
 		this.module.log('debug', `Updated channel name for ${channelType}:${channelNo} to "${displayName}"`)
 	}
 
-	private updateVariables(): void {
-		const parameterVariables: CompanionVariableDefinition[] = []
-		const nameVariables = new Map<string, CompanionVariableDefinition>()
-		for (const { path } of Object.values(this.subscriptions)) {
-			const { channelType, channelNo, parameter } = path
-			const channelLabel = `${CHANNEL_LABELS.get(channelType)} ${channelNo + 1}`
-
-			parameterVariables.push({
-				variableId: this.toVariableId(path),
-				name: `${channelLabel} ${PARAMETER_LABELS[parameter]}`,
-			})
-
-			const variableId = `dlive_${channelType}_${channelNo + 1}_name`
-			nameVariables.set(variableId, { variableId, name: `${channelLabel} Name` })
-		}
-
-		this.module.setVariableDefinitions([...parameterVariables, ...nameVariables.values()])
-	}
-
-	/**
-	 * Converts a parameter path to a variable ID
-	 * Uses 1-based channel numbering to match dLive console and user expectations
-	 * @param path Parameter path (e.g., input channel 1 mute)
-	 * @returns Variable ID (e.g., "dlive_input_1_mute")
-	 */
-	private toVariableId(path: DLiveParameterPath): string {
-		// Convert 0-based internal channel number to 1-based for variable name
-		return `dlive_${path.channelType}_${path.channelNo + 1}_${path.parameter}`
-	}
-
 	resetConnection(): void {
+		this.connectionRevision++
+		this.actionQueues.clear()
 		this.decoder.reset()
 		for (const key of Object.keys(this.valueCache)) delete this.valueCache[key]
 		for (const key of Array.from(this.valueWaiters.keys())) this.resolveWaiters(key, null)
-		this.module.setVariableValues(
-			Object.fromEntries(Object.values(this.subscriptions).map(({ path }) => [this.toVariableId(path), ''])),
+		this.variables.setValues(
+			Object.fromEntries(
+				Object.values(this.subscriptions).map(({ path }) => [
+					channelVariableId(path.channelType, path.channelNo, path.parameter),
+					'',
+				]),
+			),
 		)
 		this.module.checkFeedbacksById(...Object.keys(this.feedbackMap))
 	}
@@ -807,6 +815,8 @@ export class FeedbackHandler {
 	 * Clears all subscriptions and cached values
 	 */
 	clear(): void {
+		this.connectionRevision++
+		this.actionQueues.clear()
 		for (const key in this.subscriptions) {
 			delete this.subscriptions[key]
 		}
@@ -824,6 +834,7 @@ export class FeedbackHandler {
 		this.channelNameSubscriptions.clear()
 		// Clear MIDI buffers
 		this.decoder.reset()
-		this.updateVariables()
+		this.variables.definitionsChanged()
+		this.variables.flush()
 	}
 }

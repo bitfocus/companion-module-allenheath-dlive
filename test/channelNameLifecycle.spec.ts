@@ -1,6 +1,8 @@
 import { type DLiveParameterPath, FeedbackHandler } from '../src/FeedbackHandler.js'
 import type { ModuleInstance } from '../src/main.js'
 
+const nextTurn = async () => new Promise<void>((resolve) => setImmediate(resolve))
+
 const input = (channelNo: number, parameter: DLiveParameterPath['parameter'] = 'mute'): DLiveParameterPath => ({
 	channelType: 'input',
 	channelNo,
@@ -46,11 +48,13 @@ describe('channel name subscription lifecycle', () => {
 		)
 	}
 
-	it('requests and restores the name after switching channel 1 -> 2 -> 1', () => {
+	it('requests and restores the name after switching channel 1 -> 2 -> 1', async () => {
 		handler.mapFeedback('button', input(0))
 		receiveName(0, 'Kick In')
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('Kick In')
 		handler.mapFeedback('button', input(1))
+		await nextTurn()
 		expect(definitions.has(nameId(0))).toBe(false)
 		handler.mapFeedback('button', input(0))
 		expect(requestName.mock.calls).toEqual([
@@ -58,39 +62,51 @@ describe('channel name subscription lifecycle', () => {
 			['input', 1],
 			['input', 0],
 		])
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('IP 1')
 		receiveName(0, 'Kick Renamed')
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('Kick Renamed')
 	})
 
-	it('requests the name again after the last subscription is removed and recreated', () => {
+	it('requests the name again after the last subscription is removed and recreated', async () => {
 		handler.mapFeedback('original', input(0))
 		receiveName(0, 'Kick In')
 		handler.removeFeedback('original')
+		await nextTurn()
 		expect(values.has(nameId(0))).toBe(false)
 		handler.mapFeedback('replacement', input(0))
 		expect(requestName).toHaveBeenCalledTimes(2)
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('IP 1')
 		receiveName(0, 'Kick In')
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('Kick In')
 	})
 
-	it.each(['mute', 'fader'] as const)('retains a shared name while another %s subscription remains', (parameter) => {
-		handler.mapFeedback('first', input(0))
-		handler.mapFeedback('second', input(0, parameter))
-		receiveName(0, 'Kick In')
-		handler.mapFeedback('first', input(1))
-		expect(values.get(nameId(0))).toBe('Kick In')
-		handler.mapFeedback('first', input(0))
-		expect(requestName).toHaveBeenCalledTimes(2)
-		expect(values.get(nameId(0))).toBe('Kick In')
-		handler.removeFeedback('first')
-		expect(values.get(nameId(0))).toBe('Kick In')
-		handler.removeFeedback('second')
-		expect(definitions.has(nameId(0))).toBe(false)
-	})
+	it.each(['mute', 'fader'] as const)(
+		'retains a shared name while another %s subscription remains',
+		async (parameter) => {
+			handler.mapFeedback('first', input(0))
+			handler.mapFeedback('second', input(0, parameter))
+			receiveName(0, 'Kick In')
+			handler.mapFeedback('first', input(1))
+			await nextTurn()
+			expect(values.get(nameId(0))).toBe('Kick In')
+			handler.mapFeedback('first', input(0))
+			expect(requestName).toHaveBeenCalledTimes(2)
+			await nextTurn()
+			expect(values.get(nameId(0))).toBe('Kick In')
+			handler.removeFeedback('first')
+			await nextTurn()
+			expect(values.get(nameId(0))).toBe('Kick In')
+			handler.removeFeedback('second')
+			await nextTurn()
+			expect(definitions.has(nameId(0))).toBe(false)
+		},
+	)
 
-	it('requests each subscribed channel name once when connection state is refreshed', () => {
+	it('requests each subscribed channel name once when connection state is refreshed', async () => {
 		handler.mapFeedback('button', input(0))
 		handler.mapFeedback('fader', input(0, 'fader'))
 		receiveName(0, 'Old Name')
@@ -98,6 +114,7 @@ describe('channel name subscription lifecycle', () => {
 		handler.requestAllSubscribedValues()
 		expect(requestName.mock.calls).toEqual([['input', 0]])
 		receiveName(0, 'New Name')
+		await nextTurn()
 		expect(values.get(nameId(0))).toBe('New Name')
 	})
 })

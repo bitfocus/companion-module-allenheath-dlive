@@ -1,5 +1,4 @@
 import { CompanionActionDefinitions } from '@companion-module/base'
-import { includes } from 'lodash/fp'
 
 import {
 	CHANNEL_COLOUR_CHOICES,
@@ -52,12 +51,17 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseMuteAction(action)
-				companionModule.processCommand({
-					command: options.mute ? 'mute_on' : 'mute_off',
-					params: {
-						channelType: options.channelType,
-						channelNo: options[camelCaseStringLiteral(options.channelType)],
-					},
+				const channelType = options.channelType
+				const channelNo = options[camelCaseStringLiteral(channelType)]
+				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'mute' }
+				await companionModule.feedbackHandler.runParameterAction(path, async () => {
+					await companionModule.processCommand({
+						command: options.mute ? 'mute_on' : 'mute_off',
+						params: {
+							channelType,
+							channelNo,
+						},
+					})
 				})
 			},
 		},
@@ -72,30 +76,33 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'mute' }
 
-				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
+				await companionModule.feedbackHandler.runParameterAction(path, async (isCurrent) => {
+					const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
-				// Get current mute state from FeedbackHandler
-				let currentValue = companionModule.feedbackHandler?.getValue(path)
+					// Get current mute state from FeedbackHandler
+					let currentValue = companionModule.feedbackHandler?.getValue(path)
 
-				// If we don't have a current value, request it from the console and wait briefly for the reply
-				if (typeof currentValue !== 'boolean') {
-					companionModule.log('info', `Mute state for ${pathKey(path)} not available. Requesting from console...`)
-					if (!requestedOnSubscribe) companionModule.requestMuteStatus(channelType, channelNo)
-					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
-				}
+					// If we don't have a current value, request it from the console and wait briefly for the reply
+					if (typeof currentValue !== 'boolean') {
+						companionModule.log('info', `Mute state for ${pathKey(path)} not available. Requesting from console...`)
+						if (!requestedOnSubscribe) companionModule.requestMuteStatus(channelType, channelNo)
+						currentValue = await companionModule.feedbackHandler.waitForValue(path)
+						if (!isCurrent()) return
+					}
 
-				if (typeof currentValue !== 'boolean') {
-					companionModule.log('warn', `No mute state received from the console for ${pathKey(path)}`)
-					return
-				}
+					if (typeof currentValue !== 'boolean') {
+						companionModule.log('warn', `No mute state received from the console for ${pathKey(path)}`)
+						return
+					}
 
-				// Toggle the mute state
-				companionModule.processCommand({
-					command: currentValue ? 'mute_off' : 'mute_on',
-					params: {
-						channelType: channelType,
-						channelNo: channelNo,
-					},
+					// Toggle the mute state
+					await companionModule.processCommand({
+						command: currentValue ? 'mute_off' : 'mute_on',
+						params: {
+							channelType: channelType,
+							channelNo: channelNo,
+						},
+					})
 				})
 			},
 		},
@@ -116,13 +123,18 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseFaderLevelAction(action)
-				companionModule.processCommand({
-					command: 'fader_level',
-					params: {
-						channelType: options.channelType,
-						channelNo: options[camelCaseStringLiteral(options.channelType)],
-						level: options.level,
-					},
+				const channelType = options.channelType
+				const channelNo = options[camelCaseStringLiteral(channelType)]
+				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'fader' }
+				await companionModule.feedbackHandler.runParameterAction(path, async () => {
+					await companionModule.processCommand({
+						command: 'fader_level',
+						params: {
+							channelType,
+							channelNo,
+							level: options.level,
+						},
+					})
 				})
 			},
 		},
@@ -155,44 +167,47 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'fader' }
 
-				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
+				await companionModule.feedbackHandler.runParameterAction(path, async (isCurrent) => {
+					const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
-				// Get current fader value from FeedbackHandler
-				let currentValue = companionModule.feedbackHandler?.getValue(path)
+					// Get current fader value from FeedbackHandler
+					let currentValue = companionModule.feedbackHandler?.getValue(path)
 
-				// If we don't have a current value, request it from the console and wait briefly for the reply
-				if (typeof currentValue !== 'number') {
-					companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
-					if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
-					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
-				}
+					// If we don't have a current value, request it from the console and wait briefly for the reply
+					if (typeof currentValue !== 'number') {
+						companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
+						if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
+						currentValue = await companionModule.feedbackHandler.waitForValue(path)
+						if (!isCurrent()) return
+					}
 
-				if (typeof currentValue !== 'number') {
-					companionModule.log('warn', `No fader level received from the console for ${pathKey(path)}`)
-					return
-				}
+					if (typeof currentValue !== 'number') {
+						companionModule.log('warn', `No fader level received from the console for ${pathKey(path)}`)
+						return
+					}
 
-				// Convert current MIDI value to dB, add increment, convert back to MIDI
-				let currentDb = faderMidiValueToDb(currentValue)
-				// Handle -Infinity: treat it as the minimum dB value for incrementing
-				if (currentDb === -Infinity) {
-					currentDb = -54
-				}
-				const newDb = currentDb + options.increment
-				let newMidiValue = dbToFaderMidiValue(newDb)
-				// The fader has ~0.5 dB resolution over MIDI (64/127 dB per step), so increments
-				// smaller than one step would round back to the same value - always move at least one step
-				if (newMidiValue <= currentValue) {
-					newMidiValue = Math.min(127, currentValue + 1)
-				}
+					// Convert current MIDI value to dB, add increment, convert back to MIDI
+					let currentDb = faderMidiValueToDb(currentValue)
+					// Handle -Infinity: treat it as the minimum dB value for incrementing
+					if (currentDb === -Infinity) {
+						currentDb = -54
+					}
+					const newDb = currentDb + options.increment
+					let newMidiValue = dbToFaderMidiValue(newDb)
+					// The fader has ~0.5 dB resolution over MIDI (64/127 dB per step), so increments
+					// smaller than one step would round back to the same value - always move at least one step
+					if (newMidiValue <= currentValue) {
+						newMidiValue = Math.min(127, currentValue + 1)
+					}
 
-				companionModule.processCommand({
-					command: 'fader_level',
-					params: {
-						channelType: channelType,
-						channelNo: channelNo,
-						level: newMidiValue,
-					},
+					await companionModule.processCommand({
+						command: 'fader_level',
+						params: {
+							channelType: channelType,
+							channelNo: channelNo,
+							level: newMidiValue,
+						},
+					})
 				})
 			},
 		},
@@ -225,40 +240,43 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'fader' }
 
-				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
+				await companionModule.feedbackHandler.runParameterAction(path, async (isCurrent) => {
+					const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
-				// Get current fader value from FeedbackHandler
-				let currentValue = companionModule.feedbackHandler?.getValue(path)
+					// Get current fader value from FeedbackHandler
+					let currentValue = companionModule.feedbackHandler?.getValue(path)
 
-				// If we don't have a current value, request it from the console and wait briefly for the reply
-				if (typeof currentValue !== 'number') {
-					companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
-					if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
-					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
-				}
+					// If we don't have a current value, request it from the console and wait briefly for the reply
+					if (typeof currentValue !== 'number') {
+						companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
+						if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
+						currentValue = await companionModule.feedbackHandler.waitForValue(path)
+						if (!isCurrent()) return
+					}
 
-				if (typeof currentValue !== 'number') {
-					companionModule.log('warn', `No fader level received from the console for ${pathKey(path)}`)
-					return
-				}
+					if (typeof currentValue !== 'number') {
+						companionModule.log('warn', `No fader level received from the console for ${pathKey(path)}`)
+						return
+					}
 
-				// Convert current MIDI value to dB, subtract decrement, convert back to MIDI
-				const currentDb = faderMidiValueToDb(currentValue)
-				const newDb = currentDb - options.decrement
-				let newMidiValue = dbToFaderMidiValue(newDb)
-				// The fader has ~0.5 dB resolution over MIDI (64/127 dB per step), so decrements
-				// smaller than one step would round back to the same value - always move at least one step
-				if (newMidiValue >= currentValue) {
-					newMidiValue = Math.max(0, currentValue - 1)
-				}
+					// Convert current MIDI value to dB, subtract decrement, convert back to MIDI
+					const currentDb = faderMidiValueToDb(currentValue)
+					const newDb = currentDb - options.decrement
+					let newMidiValue = dbToFaderMidiValue(newDb)
+					// The fader has ~0.5 dB resolution over MIDI (64/127 dB per step), so decrements
+					// smaller than one step would round back to the same value - always move at least one step
+					if (newMidiValue >= currentValue) {
+						newMidiValue = Math.max(0, currentValue - 1)
+					}
 
-				companionModule.processCommand({
-					command: 'fader_level',
-					params: {
-						channelType: channelType,
-						channelNo: channelNo,
-						level: newMidiValue,
-					},
+					await companionModule.processCommand({
+						command: 'fader_level',
+						params: {
+							channelType: channelType,
+							channelNo: channelNo,
+							level: newMidiValue,
+						},
+					})
 				})
 			},
 		},
@@ -278,7 +296,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseAssignChannelToMainMixAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: options.assign ? 'channel_assignment_to_main_mix_on' : 'channel_assignment_to_main_mix_off',
 					params: {
 						channelType: options.channelType,
@@ -318,7 +336,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseAuxFxMatrixSendLevelAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'aux_fx_matrix_send_level',
 					params: {
 						channelType: options.channelType,
@@ -356,7 +374,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseInputToGroupAuxOnAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'input_to_group_aux_on',
 					params: {
 						channelNo: options.input,
@@ -392,7 +410,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseDcaAssignAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: options.assign ? 'dca_assignment_on' : 'dca_assignment_off',
 					params: {
 						channelType: options.channelType,
@@ -427,7 +445,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseMuteGroupAssignAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: options.assign ? 'mute_group_assignment_on' : 'mute_group_assignment_off',
 					params: {
 						channelType: options.channelType,
@@ -456,7 +474,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetSocketPreampGainAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_socket_preamp_gain',
 					params: {
 						socketType: options.socketType,
@@ -481,7 +499,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetSocketPreampPadAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_socket_preamp_pad',
 					params: {
 						socketType: options.socketType,
@@ -506,7 +524,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetSocketPreamp48vAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_socket_preamp_48v',
 					params: {
 						socketType: options.socketType,
@@ -531,7 +549,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetChannelNameAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_channel_name',
 					params: {
 						channelType: options.channelType,
@@ -557,7 +575,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetChannelColourAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_channel_colour',
 					params: {
 						channelType: options.channelType,
@@ -587,7 +605,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					return
 				}
 				const { options } = validators.parseRecallSceneAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'scene_recall',
 					params: {
 						sceneNo: options.scene,
@@ -616,7 +634,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					return
 				}
 				const { options } = validators.parseRecallCueListAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'cue_list_recall',
 					params: {
 						recallId: options.recallId,
@@ -652,7 +670,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					return
 				}
 				const { options } = validators.parseGoNextPreviousAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'go_next_previous',
 					params: {
 						controlNumber: options.controlNumber,
@@ -690,7 +708,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					return
 				}
 				const { options } = validators.parseActionMidiRecallAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'action_midi_recall',
 					params: {
 						controlNumber: options.controlNumber,
@@ -720,7 +738,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					label: 'Type',
 					id: 'band0Type',
 					default: 'bell',
-					choices: EQ_TYPE_CHOICES.filter((choice) => !includes(choice.id, ['hf_shelf', 'low_pass'])),
+					choices: EQ_TYPE_CHOICES.filter((choice) => !['hf_shelf', 'low_pass'].includes(choice.id)),
 					minChoicesForSearch: 0,
 					isVisibleExpression: `$(options:band) == 0`,
 				},
@@ -729,7 +747,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					label: 'Type',
 					id: 'band3Type',
 					default: 'bell',
-					choices: EQ_TYPE_CHOICES.filter((choice) => !includes(choice.id, ['lf_shelf', 'high_pass'])),
+					choices: EQ_TYPE_CHOICES.filter((choice) => !['lf_shelf', 'high_pass'].includes(choice.id)),
 					minChoicesForSearch: 0,
 					isVisibleExpression: `$(options:band) == 3`,
 				},
@@ -886,7 +904,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 					3: options.band3Gain,
 				}
 
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'parametric_eq',
 					params: {
 						channelType: options.channelType,
@@ -923,7 +941,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseHpfFrequencyAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'hpf_frequency',
 					params: {
 						channelNo: options.input,
@@ -954,7 +972,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetHpfOnOffAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_hpf_on_off',
 					params: {
 						channelNo: options.input,
@@ -979,7 +997,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetUfxGlobalKeyAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_ufx_global_key',
 					params: {
 						key: options.key,
@@ -1003,7 +1021,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetUfxGlobalScaleAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_ufx_global_scale',
 					params: {
 						scale: options.scale,
@@ -1043,7 +1061,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetUfxUnitParameterAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'set_ufx_unit_parameter',
 					params: {
 						midiChannel: options.midiChannel - 1,
@@ -1069,7 +1087,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseSetMidiTransportAction(action)
-				companionModule.processCommand({
+				await companionModule.processCommand({
 					command: 'midi_transport',
 					params: {
 						transportCommand: options.transport,

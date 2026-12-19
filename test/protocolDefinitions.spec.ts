@@ -134,10 +134,20 @@ describe('public protocol query actions and feedback', () => {
 		}
 		expect(send).not.toHaveBeenCalled()
 	})
-	it('gates recall feedback by target', () => {
-		expect(setup('surface').feedbackDefinitions.protocol_scene).toBeUndefined()
-		expect(setup('mixrack').feedbackDefinitions.protocol_cue).toBeUndefined()
-	})
+	it.each([
+		['surface', 'protocol_scene', 1],
+		['mixrack', 'protocol_cue', 0],
+	] as const)(
+		'keeps incompatible recall feedback registered and false for %s',
+		async (target, feedbackId, expected) => {
+			const instance = setup(target)
+			const definition = instance.feedbackDefinitions[feedbackId]
+			if (!definition || definition.type !== 'boolean') throw new Error('Missing recall feedback')
+			expect(await definition.callback(feedbackEvent({ expected, condition: 'eq' }, feedbackId), feedbackContext)).toBe(
+				false,
+			)
+		},
+	)
 	it('initializes existing main-assignment feedback using its documented Get', () => {
 		const instance = setup()
 		const send = jest.spyOn(instance, 'sendMidiToDlive')

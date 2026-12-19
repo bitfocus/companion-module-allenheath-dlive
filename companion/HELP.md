@@ -15,6 +15,8 @@ Saved buttons keep their action when you change the connection target. If a targ
 
 The preset browser offers the first bank of recalls for each target. To use another scene or cue, place a recall preset and edit its action's Scene or Recall ID. You can also add the recall action directly. Both actions offer the full range.
 
+Saved connections upgraded from v1.0.1 use the previous standard port to infer the target. With a custom port, verify Connect To before using target-specific actions or feedbacks.
+
 #### Target IP
 
 The IP address of the dLive device. By default this is `192.168.1.70` for a MixRack and `192.168.1.71` for a surface.
@@ -136,7 +138,7 @@ Explicit Get actions cover mute, fader, main assignment, channel name/colour, se
 
 New feedbacks cover routing pairs, individual DCA/mute-group membership, preamps, processing parameters, and bank-aware current scene/cue. Numeric comparisons explicitly use raw MIDI values. Existing feedback and variable IDs are retained; new readback feedbacks do not create additional variables.
 
-Event-only feedback (assignments without Get, recalls, UFX, generic MIDI CC/note, MMC, and custom messages) is unknown until a matching message is received. Last Received means an observed message, not confirmation of execution or transport state. No undocumented Get commands are sent. Scene recall is MixRack-only and cue recall is Surface-only.
+Event-only feedback (assignments without Get, recalls, UFX, generic MIDI CC/note, MMC, and custom messages) is unknown until a matching message is received. Last Received means an observed message, not confirmation of execution or transport state. No undocumented Get commands are sent. Scene recall is MixRack-only and cue recall is Surface-only. Their feedbacks remain available when switching targets and report false on an incompatible target.
 
 Send Custom MIDI Message accepts space-separated hexadecimal bytes including the status, for example B1 00 7F for a custom MIDI strip mapping. Exact-message feedback matches one framed, normalized channel voice or SysEx message rather than an entire NRPN sequence. System Common and realtime messages are not observed by feedback, and unsupported expected statuses are rejected; the custom Send action can still transmit them.
 

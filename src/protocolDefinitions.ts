@@ -243,7 +243,7 @@ export function protocolDefinitions(instance: ModuleInstance): Definition[] {
 			text: true,
 		},
 	]
-	return definitions.filter((d) => !d.target || !instance.config || d.target === instance.config.target)
+	return definitions
 }
 
 export function protocolQueryActions(instance: ModuleInstance): CompanionActionDefinitions {
@@ -263,7 +263,7 @@ export function protocolQueryActions(instance: ModuleInstance): CompanionActionD
 			'For user-configured MIDI strips and external MIDI mappings. Enter hexadecimal bytes, including status bytes.',
 		options: [{ type: 'textinput', id: 'message', label: 'Hexadecimal MIDI Bytes', default: 'B1 00 7F' }],
 		callback: async (action) => {
-			instance.sendMidiToDlive(parseMidiHex(action.options.message))
+			await instance.sendMidiToDlive(parseMidiHex(action.options.message))
 		},
 	}
 	return actions
@@ -294,9 +294,11 @@ export function protocolFeedbacks(instance: ModuleInstance): CompanionFeedbackDe
 			description:
 				d.id === 'customMidi'
 					? 'Matches one received channel voice or SysEx message. System Common and realtime messages are not observed.'
-					: d.query
-						? 'Queries the console on subscription and reconnect. Unknown values do not match.'
-						: 'Observes received messages only; no query is defined. Unknown values do not match.',
+					: d.target
+						? `Available on ${d.target === 'mixrack' ? 'MixRack' : 'Surface'} connections. Observes received messages only.`
+						: d.query
+							? 'Queries the console on subscription and reconnect. Unknown values do not match.'
+							: 'Observes received messages only; no query is defined. Unknown values do not match.',
 			defaultStyle: { bgcolor: 0x008000, color: 0xffffff },
 			options: [
 				...d.options,
@@ -315,6 +317,10 @@ export function protocolFeedbacks(instance: ModuleInstance): CompanionFeedbackDe
 				instance.protocolState.unsubscribe(feedback.id)
 			},
 			callback: (feedback) => {
+				if (d.target && instance.config?.target !== d.target) {
+					instance.protocolState.unsubscribe(feedback.id)
+					return false
+				}
 				try {
 					const customMessage =
 						d.id === 'customMidi' ? ProtocolMidiFeedbackHexSchema.parse(feedback.options.expected) : undefined

@@ -1,5 +1,4 @@
 import { DropdownChoice } from '@companion-module/base'
-import { compact, times } from 'lodash/fp'
 
 const DEFAULT_OPTIONS = {
 	labelOffset: 0,
@@ -24,5 +23,5 @@ export const makeDropdownChoices = (
 ): DropdownChoice[] => {
 	const { labelOffset } = { ...DEFAULT_OPTIONS, ...options }
 
-	return compact(times((id: number) => ({ label: `${labelPrefix} ${id + 1 + labelOffset}`, id }))(labelCount))
+	return Array.from({ length: labelCount }, (_, id) => ({ label: `${labelPrefix} ${id + 1 + labelOffset}`, id }))
 }

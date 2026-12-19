@@ -1,6 +1,5 @@
 import { CompanionInputFieldDropdown } from '@companion-module/base'
-import { capitalize } from 'lodash'
-import { includes, join } from 'lodash/fp'
+import lodash from 'lodash'
 
 import {
 	CHANNEL_TYPE_CHOICES,
@@ -46,9 +45,9 @@ export const getChannelSelectOptions = (args?: GetChannelSelectOptionsArgs): Com
 	const include = args?.include ?? CHANNEL_TYPE_CHOICES.map((c) => c.id)
 	const prefix = args?.prefix
 
-	const channelTypeLabel = prefix ? join(' ', [capitalize(prefix), 'Channel Type']) : 'Channel Type'
+	const channelTypeLabel = prefix ? `${lodash.capitalize(prefix)} Channel Type` : 'Channel Type'
 	const filteredChannelTypeChoices = CHANNEL_TYPE_CHOICES.filter(
-		(c) => includes(c.id, include) && !includes(c.id, exclude),
+		(c) => include.includes(c.id) && !exclude.includes(c.id),
 	)
 
 	return [
