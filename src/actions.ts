@@ -72,8 +72,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'mute' }
 
-				// Ensure we're subscribed to this parameter (will request current value if not already subscribed)
-				companionModule.feedbackHandler?.ensureSubscription(path)
+				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
 				// Get current mute state from FeedbackHandler
 				let currentValue = companionModule.feedbackHandler?.getValue(path)
@@ -81,7 +80,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				// If we don't have a current value, request it from the console and wait briefly for the reply
 				if (typeof currentValue !== 'boolean') {
 					companionModule.log('info', `Mute state for ${pathKey(path)} not available. Requesting from console...`)
-					companionModule.requestMuteStatus(channelType, channelNo)
+					if (!requestedOnSubscribe) companionModule.requestMuteStatus(channelType, channelNo)
 					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
 				}
 
@@ -156,8 +155,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'fader' }
 
-				// Ensure we're subscribed to this parameter (will request current value if not already subscribed)
-				companionModule.feedbackHandler?.ensureSubscription(path)
+				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
 				// Get current fader value from FeedbackHandler
 				let currentValue = companionModule.feedbackHandler?.getValue(path)
@@ -165,7 +163,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				// If we don't have a current value, request it from the console and wait briefly for the reply
 				if (typeof currentValue !== 'number') {
 					companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
-					companionModule.requestFaderLevel(channelType, channelNo)
+					if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
 					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
 				}
 
@@ -227,8 +225,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				const channelNo = options[camelCaseStringLiteral(options.channelType)]
 				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'fader' }
 
-				// Ensure we're subscribed to this parameter (will request current value if not already subscribed)
-				companionModule.feedbackHandler?.ensureSubscription(path)
+				const requestedOnSubscribe = companionModule.feedbackHandler.ensureSubscription(path)
 
 				// Get current fader value from FeedbackHandler
 				let currentValue = companionModule.feedbackHandler?.getValue(path)
@@ -236,7 +233,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				// If we don't have a current value, request it from the console and wait briefly for the reply
 				if (typeof currentValue !== 'number') {
 					companionModule.log('info', `Fader level for ${pathKey(path)} not available. Requesting from console...`)
-					companionModule.requestFaderLevel(channelType, channelNo)
+					if (!requestedOnSubscribe) companionModule.requestFaderLevel(channelType, channelNo)
 					currentValue = (await companionModule.feedbackHandler?.waitForValue(path)) ?? null
 				}
 
@@ -573,7 +570,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 
 		recallScene: {
 			name: 'Recall Scene',
-			description: 'Recall a scene',
+			description: 'Recall a scene on a MixRack connection',
 			options: [
 				{
 					type: 'dropdown',
@@ -585,6 +582,10 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				},
 			],
 			callback: async (action) => {
+				if (companionModule.config?.target === 'surface') {
+					companionModule.log('warn', 'Recall Scene requires a MixRack connection')
+					return
+				}
 				const { options } = validators.parseRecallSceneAction(action)
 				companionModule.processCommand({
 					command: 'scene_recall',
@@ -597,7 +598,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 
 		recallCueList: {
 			name: 'Recall Cue List',
-			description: 'Recall a cue list',
+			description: 'Recall a cue list on a Surface connection',
 			options: [
 				{
 					type: 'dropdown',
@@ -610,6 +611,10 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				},
 			],
 			callback: async (action) => {
+				if (companionModule.config?.target === 'mixrack') {
+					companionModule.log('warn', 'Recall Cue List requires a Surface connection')
+					return
+				}
 				const { options } = validators.parseRecallCueListAction(action)
 				companionModule.processCommand({
 					command: 'cue_list_recall',
@@ -622,7 +627,7 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 
 		goNextPrevious: {
 			name: 'Go Next/Previous (Surface Only)',
-			description: 'Trigger the Go/Next/Previous action using the MIDI CC messages defined in the console settings',
+			description: 'Trigger Go/Next/Previous on a Surface using the MIDI CC messages defined in its settings',
 			options: [
 				{
 					type: 'number',
@@ -642,6 +647,10 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				},
 			],
 			callback: async (action) => {
+				if (companionModule.config?.target === 'mixrack') {
+					companionModule.log('warn', 'Go Next/Previous requires a Surface connection')
+					return
+				}
 				const { options } = validators.parseGoNextPreviousAction(action)
 				companionModule.processCommand({
 					command: 'go_next_previous',
@@ -676,6 +685,10 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				},
 			],
 			callback: async (action) => {
+				if (companionModule.config?.target === 'mixrack') {
+					companionModule.log('warn', 'Action MIDI Recall requires a Surface connection')
+					return
+				}
 				const { options } = validators.parseActionMidiRecallAction(action)
 				companionModule.processCommand({
 					command: 'action_midi_recall',
@@ -1064,19 +1077,6 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 				})
 			},
 		},
-	}
-
-	// Some functions are device specific in the dLive MIDI protocol:
-	// scene recall is MixRack only; cue list recall, Go/Next/Previous and Action MIDI Recall are Surface only.
-	// When no config is available yet, all actions are offered.
-	const target = companionModule.config?.target
-	if (target === 'surface') {
-		delete actionDefinitions.recallScene
-	}
-	if (target === 'mixrack') {
-		delete actionDefinitions.recallCueList
-		delete actionDefinitions.goNextPrevious
-		delete actionDefinitions.actionMidiRecall
 	}
 
 	companionModule.setActionDefinitions(actionDefinitions)

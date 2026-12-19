@@ -1,7 +1,7 @@
 import type { CompanionButtonPresetDefinition, CompanionPresetDefinitions } from '@companion-module/base'
 
 import {
-	CUE_LIST_COUNT,
+	CUE_LISTS_PER_BANK,
 	DCA_COUNT,
 	FX_RETURN_COUNT,
 	INPUT_CHANNEL_COUNT,
@@ -11,7 +11,7 @@ import {
 	MONO_FX_SEND_COUNT,
 	MONO_GROUP_COUNT,
 	MONO_MATRIX_COUNT,
-	SCENE_COUNT,
+	SCENES_PER_BANK,
 	STEREO_AUX_COUNT,
 	STEREO_FX_SEND_COUNT,
 	STEREO_GROUP_COUNT,
@@ -231,7 +231,11 @@ function createBaseOptions(): Record<string, number> {
  * @param config Channel type configuration
  * @param channelIndex 0-based channel index (0 = channel 1 on the console)
  */
-function createRotaryKnobPreset(config: ChannelTypeConfig, channelIndex: number): CompanionButtonPresetDefinition {
+function createRotaryKnobPreset(
+	config: ChannelTypeConfig,
+	channelIndex: number,
+	connectionLabel: string,
+): CompanionButtonPresetDefinition {
 	const channelNum = channelIndex + 1 // 1-based for display and variable names
 	const channelOptions = {
 		channelType: config.channelType,
@@ -244,7 +248,7 @@ function createRotaryKnobPreset(config: ChannelTypeConfig, channelIndex: number)
 		category: `Rotary Knob - ${config.category}`,
 		name: `${config.displayName} ${channelNum} Rotary Knob`,
 		style: {
-			text: `$(dLive:dlive_${config.variablePrefix}_${channelNum}_name)\\n$(dLive:dlive_${config.variablePrefix}_${channelNum}_fader)`,
+			text: `$(${connectionLabel}:dlive_${config.variablePrefix}_${channelNum}_name)\\n$(${connectionLabel}:dlive_${config.variablePrefix}_${channelNum}_fader)`,
 			size: 14,
 			color: config.color,
 			bgcolor: config.bgcolor,
@@ -315,7 +319,7 @@ function createRotaryKnobPreset(config: ChannelTypeConfig, channelIndex: number)
 /**
  * Creates a simple mute button preset for a specific channel type
  */
-function createMuteButtonPreset(config: ChannelTypeConfig): CompanionButtonPresetDefinition {
+function createMuteButtonPreset(config: ChannelTypeConfig, connectionLabel: string): CompanionButtonPresetDefinition {
 	const baseOptions = createBaseOptions()
 
 	return {
@@ -323,7 +327,7 @@ function createMuteButtonPreset(config: ChannelTypeConfig): CompanionButtonPrese
 		category: `Mute Buttons - ${config.category}`,
 		name: `${config.displayName} Mute`,
 		style: {
-			text: `$(dLive:dlive_${config.variablePrefix}_1_name)\\nMUTE`,
+			text: `$(${connectionLabel}:dlive_${config.variablePrefix}_1_name)\\nMUTE`,
 			size: 14,
 			color: 0xffffff,
 			bgcolor: 0x333333,
@@ -487,34 +491,38 @@ function createMidiTransportPreset(commandId: number, label: string): CompanionB
 
 /**
  * Updates the preset definitions for the module.
- * Scene, cue and Go/Next/Previous presets follow the configured connection target,
- * matching the action gating (scene recall is MixRack only; cue list recall and
- * Go/Next/Previous are Surface only). When no config is available, all are offered.
+ * Scene, cue and Go/Next/Previous presets follow the configured connection target.
+ * Scene recall is MixRack only. Cue list recall and Go/Next/Previous are Surface only.
  * @param instance Module instance
  */
 export function UpdatePresets(instance: ModuleInstance): void {
 	const presets: CompanionPresetDefinitions = {}
 	const target = instance.config?.target
+	const connectionLabel = instance.label
 
 	// Generate a rotary knob preset for every channel of each channel type,
 	// and a mute button preset per channel type
 	for (const config of CHANNEL_TYPES) {
 		for (let channelIndex = 0; channelIndex < config.channelCount; channelIndex++) {
-			presets[`rotary_knob_${config.channelType}_${channelIndex + 1}`] = createRotaryKnobPreset(config, channelIndex)
+			presets[`rotary_knob_${config.channelType}_${channelIndex + 1}`] = createRotaryKnobPreset(
+				config,
+				channelIndex,
+				connectionLabel,
+			)
 		}
-		presets[`mute_button_${config.channelType}`] = createMuteButtonPreset(config)
+		presets[`mute_button_${config.channelType}`] = createMuteButtonPreset(config, connectionLabel)
 	}
 
 	// Scene recall presets (MixRack only)
 	if (target !== 'surface') {
-		for (let sceneIndex = 0; sceneIndex < SCENE_COUNT; sceneIndex++) {
+		for (let sceneIndex = 0; sceneIndex < SCENES_PER_BANK; sceneIndex++) {
 			presets[`scene_recall_${sceneIndex + 1}`] = createSceneRecallPreset(sceneIndex)
 		}
 	}
 
 	// Cue list recall and Go/Next/Previous presets (Surface only)
 	if (target !== 'mixrack') {
-		for (let recallId = 0; recallId < CUE_LIST_COUNT; recallId++) {
+		for (let recallId = 0; recallId < CUE_LISTS_PER_BANK; recallId++) {
 			presets[`cue_recall_${recallId}`] = createCueRecallPreset(recallId)
 		}
 		presets.scene_control_go = createGoNextPreviousPreset('Scene Go', 'GO')

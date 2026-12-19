@@ -72,9 +72,9 @@ describe('recallCueList action', () => {
 		beforeAll(() => {
 			moduleInstance.config = {
 				host: '192.168.1.70',
-				target: 'mixrack',
+				target: 'surface',
 				useCustomPort: false,
-				midiPort: 51325,
+				midiPort: 51328,
 				midiChannel: baseMidiChannel,
 			}
 		})

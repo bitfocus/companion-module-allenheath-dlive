@@ -1,5 +1,4 @@
 import {
-	CompanionStaticUpgradeScript,
 	InstanceBase,
 	InstanceStatus,
 	Regex,
@@ -32,6 +31,7 @@ import { FeedbackHandler } from './FeedbackHandler.js'
 import { UpdateFeedbacks } from './feedbacks.js'
 import { UpdatePresets } from './presets.js'
 import { ProtocolState } from './ProtocolState.js'
+import { UpgradeScripts } from './upgrades.js'
 import {
 	eqGainToMidiValue,
 	eqWidthToMidiValue,
@@ -44,7 +44,7 @@ import { parseDliveModuleConfig } from './validators/index.js'
 export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 	config?: DLiveModuleConfig
 	midiSocket?: TCPHelper
-	feedbackHandler?: FeedbackHandler
+	feedbackHandler = new FeedbackHandler(this)
 	readonly protocolState = new ProtocolState(this)
 
 	get baseMidiChannel(): number {
@@ -57,33 +57,26 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 
 	async init(initialConfig: Record<string, unknown>): Promise<void> {
 		this.log('info', `Initialising module from config: ${JSON.stringify(initialConfig)}`)
-		try {
-			this.config = parseDliveModuleConfig(initialConfig)
-		} catch (error) {
-			this.log('error', `Unable to parse config object during init method: ${JSON.stringify(error)}`)
-			this.updateStatus(InstanceStatus.BadConfig)
-			return
-		}
-
-		// Initialize feedback handler
-		this.feedbackHandler = new FeedbackHandler(this)
-
-		UpdateActions(this)
-		UpdateFeedbacks(this)
-		UpdatePresets(this)
-		this.initialiseMidi()
+		this.applyConfig(initialConfig)
 	}
 
 	async configUpdated(updatedConfig: Record<string, unknown>): Promise<void> {
 		this.log('info', `Updating module from config: ${JSON.stringify(updatedConfig)}`)
+		this.applyConfig(updatedConfig)
+	}
+
+	private applyConfig(config: Record<string, unknown>): void {
 		try {
-			this.config = parseDliveModuleConfig(updatedConfig)
+			this.config = parseDliveModuleConfig(config)
 		} catch (error) {
-			this.log('error', `Unable to parse config object during configUpdated method: ${JSON.stringify(error)}`)
+			this.config = undefined
+			this.destroyMidiSocket()
+			this.resetConnectionState()
+			this.log('error', `Unable to parse config: ${JSON.stringify(error)}`)
 			this.updateStatus(InstanceStatus.BadConfig)
 			return
 		}
-		// Re-register actions and presets so target-specific ones (scene/cue recall etc.) follow the config
+
 		UpdateActions(this)
 		UpdateFeedbacks(this)
 		UpdatePresets(this)
@@ -94,7 +87,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 		this.log('debug', `Destroying module`)
 
 		// Clear feedback subscriptions
-		this.feedbackHandler?.clear()
+		this.feedbackHandler.clear()
 
 		this.destroyMidiSocket()
 	}
@@ -124,8 +117,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 			return
 		}
 		this.destroyMidiSocket()
-		this.feedbackHandler?.resetConnection()
-		this.protocolState.reset()
+		this.resetConnectionState()
 
 		const { host } = this.config
 		const midiPort = this.resolvedMidiPort
@@ -134,26 +126,29 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 			.on('status_change', (status, message) => {
 				this.updateStatus(status, message)
 				if (status !== InstanceStatus.Ok) {
-					this.feedbackHandler?.resetConnection()
-					this.protocolState.reset()
+					this.resetConnectionState()
 				}
 			})
 			.on('error', (err) => {
 				this.log('error', 'MIDI error: ' + err.message)
 			})
 			.on('connect', () => {
-				this.feedbackHandler?.resetConnection()
-				this.protocolState.reset()
+				this.resetConnectionState()
 				this.log('debug', `MIDI Connected to ${host}`)
 				// Request current values for all subscribed parameters
-				this.feedbackHandler?.requestAllSubscribedValues()
+				this.feedbackHandler.requestAllSubscribedValues()
 				this.protocolState.refresh()
 			})
 			.on('data', (data) => {
 				this.log('debug', `received MIDI data: ${data.toString('hex')}`)
 				// Process incoming MIDI data for feedback
-				this.feedbackHandler?.processMidiData(data)
+				this.feedbackHandler.processMidiData(data)
 			})
+	}
+
+	private resetConnectionState(): void {
+		this.feedbackHandler.resetConnection()
+		this.protocolState.reset()
 	}
 
 	/**
@@ -270,7 +265,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 						0x00,
 					])
 					// Update local cache immediately
-					this.feedbackHandler?.updateValue({ channelType, channelNo, parameter: 'mute' }, true)
+					this.feedbackHandler.updateValue({ channelType, channelNo, parameter: 'mute' }, true)
 					break
 				}
 
@@ -285,7 +280,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 						0x00,
 					])
 					// Update local cache immediately
-					this.feedbackHandler?.updateValue({ channelType, channelNo, parameter: 'mute' }, false)
+					this.feedbackHandler.updateValue({ channelType, channelNo, parameter: 'mute' }, false)
 					break
 				}
 
@@ -302,7 +297,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 						level,
 					])
 					// Update local cache immediately
-					this.feedbackHandler?.updateValue({ channelType, channelNo, parameter: 'fader' }, level)
+					this.feedbackHandler.updateValue({ channelType, channelNo, parameter: 'fader' }, level)
 					break
 				}
 
@@ -319,7 +314,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 						0x7f,
 					])
 					// Update local cache immediately
-					this.feedbackHandler?.updateValue({ channelType, channelNo, parameter: 'main_assignment' }, 0x7f)
+					this.feedbackHandler.updateValue({ channelType, channelNo, parameter: 'main_assignment' }, 0x7f)
 					break
 				}
 
@@ -336,7 +331,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 						0x3f,
 					])
 					// Update local cache immediately
-					this.feedbackHandler?.updateValue({ channelType, channelNo, parameter: 'main_assignment' }, 0x3f)
+					this.feedbackHandler.updateValue({ channelType, channelNo, parameter: 'main_assignment' }, 0x3f)
 					break
 				}
 
@@ -697,7 +692,7 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 				default: DEFAULT_MIDI_TCP_PORT,
 				min: MIN_TCP_PORT,
 				max: MAX_TCP_PORT,
-				isVisible: (options) => options.useCustomPort === true,
+				isVisibleExpression: '$(options:useCustomPort)',
 			},
 			{
 				type: 'dropdown',
@@ -711,26 +706,4 @@ export class ModuleInstance extends InstanceBase<DLiveModuleConfig> {
 	}
 }
 
-/**
- * Upgrade script for configs saved before the Connect To / custom port fields existed.
- * Infers the target from the previously configured port and preserves non-standard ports,
- * so existing connections keep working unchanged.
- */
-const addConnectionTargetUpgrade: CompanionStaticUpgradeScript<Record<string, unknown>> = (_context, props) => {
-	const config = props.config
-
-	if (!config || config.target !== undefined) {
-		return { updatedConfig: null, updatedActions: [], updatedFeedbacks: [] }
-	}
-
-	const midiPort = config.midiPort as number | undefined
-	const updatedConfig: Record<string, unknown> = {
-		...config,
-		target: midiPort === SURFACE_MIDI_TCP_PORT || midiPort === 51329 ? 'surface' : 'mixrack',
-		useCustomPort: midiPort !== undefined && midiPort !== MIXRACK_MIDI_TCP_PORT && midiPort !== SURFACE_MIDI_TCP_PORT,
-	}
-
-	return { updatedConfig, updatedActions: [], updatedFeedbacks: [] }
-}
-
-runEntrypoint(ModuleInstance, [addConnectionTargetUpgrade])
+runEntrypoint(ModuleInstance, UpgradeScripts)

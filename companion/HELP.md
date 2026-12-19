@@ -11,7 +11,9 @@ Whether to connect to the MixRack or the Surface. Some functions are device spec
 - **MixRack only**: Recall Scene
 - **Surface only**: Recall Cue List, Go Next/Previous, Action MIDI Recall
 
-Actions that don't apply to the selected device are hidden from the actions list.
+Saved buttons keep their action when you change the connection target. If a target-specific action runs on the wrong device type, Companion logs a warning and sends no MIDI. Select a connection to the required target in the button's action settings.
+
+The preset browser offers the first bank of recalls for each target. To use another scene or cue, place a recall preset and edit its action's Scene or Recall ID. You can also add the recall action directly. Both actions offer the full range.
 
 #### Target IP
 
@@ -100,16 +102,17 @@ The following feedbacks are supported:
 
 ### Variable Naming Convention
 
-Variables follow the pattern: `$(this:dlive_channelType_channelNo_parameter)`
+For a connection labelled `dLive`, use `$(dLive:dlive_channelType_channelNo_parameter)`. Replace `dLive` with your connection label if it differs.
 
 The channel numbers in variable names match the dLive console numbering (1-based).
 
 Examples:
 
-- `$(this:dlive_input_1_mute)` - Mute status of input channel 1 (true/false)
-- `$(this:dlive_input_1_fader)` - Fader level of input channel 1 (displayed in dB, e.g., "+5.0", "-12.3", "-inf")
-- `$(this:dlive_main_1_fader)` - Main mix 1 fader level (displayed in dB)
-- `$(this:dlive_input_6_main_assignment)` - Main mix assignment status of input channel 6
+- `$(dLive:dlive_input_1_name)` - Name of input channel 1, available whenever a feedback subscribes to that channel
+- `$(dLive:dlive_input_1_mute)` - Mute status of input channel 1 (true/false)
+- `$(dLive:dlive_input_1_fader)` - Fader level of input channel 1 (displayed in dB, e.g., "+5.0", "-12.3", "-inf")
+- `$(dLive:dlive_main_1_fader)` - Main mix 1 fader level (displayed in dB)
+- `$(dLive:dlive_input_6_main_assignment)` - Main mix assignment status of input channel 6
 
 ### How to Use Variables
 
