@@ -48,4 +48,24 @@ Use the same custom port and MIDI-channel base in Companion. Stop any other serv
 
 Director in offline mode can provide an Allen & Heath endpoint for interactive testing. Match its MIDI Send/Receive settings and channel range. Use the correct MixRack/Surface target and configured port. Check changes sent by Companion in Director, then change values in Director and check Companion feedback. Keep Director offline while testing to avoid controlling a connected physical system.
 
+### Automated Director acceptance
+
+With Director running offline, both standard local MIDI listeners enabled, and MIDI channels 1–5 configured, run:
+
+```sh
+yarn test:director
+```
+
+This opt-in test suite runs the module's real action and feedback callbacks with its TCP helper against `127.0.0.1:51325` (MixRack) and `127.0.0.1:51328` (Surface). It checks all 13 documented Get families and reconnect behavior. It runs independently of the Companion UI and the regular unit tests.
+
+On a disposable **offline** show, also run the reversible Set and Toggle tests:
+
+```sh
+DLIVE_DIRECTOR_WRITE_TESTS=1 yarn test:director
+```
+
+The write tests use Input 128, the first mono group/aux/matrix, and MixRack socket 1. Each test reads the original state, makes a change, queries Director to confirm it, and restores and verifies the original state in a `finally` block. The suite changes live editor state temporarily, so use a scratch show disconnected from physical hardware. To select a different base channel or test input, supply `DLIVE_DIRECTOR_MIDI_CHANNEL` (1–12) or `DLIVE_DIRECTOR_TEST_INPUT` (1–128).
+
+Director 2.12 was observed to report HPF frequency MIDI values one lower than the interior values sent (for example, 100 → 99 and 45 → 44). The acceptance test records this observation and compensates when restoring the original readback. Matrix send level offers query/readback, but Director did not reply to matrix assignment queries in the tested show. Neither observation establishes hardware behavior.
+
 Verify high channel numbers, non-default MIDI bases, scene/cue bank boundaries and reconnect. Physical I/O, audio/DSP behavior and firmware differences require console testing. A successful simulator test alone cannot establish interoperability.
