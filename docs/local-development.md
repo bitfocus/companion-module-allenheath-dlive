@@ -56,7 +56,7 @@ With Director running offline, both standard local MIDI listeners enabled, and M
 yarn test:director
 ```
 
-This opt-in test suite runs the module's real action and feedback callbacks with its TCP helper against `127.0.0.1:51325` (MixRack) and `127.0.0.1:51328` (Surface). It checks all 13 documented Get families and reconnect behavior. It runs independently of the Companion UI and the regular unit tests.
+This opt-in test suite runs the module's real action and feedback callbacks with its TCP helper against `127.0.0.1:51325` (MixRack) and `127.0.0.1:51328` (Surface). It checks all 13 documented Get families, all 16 parametric EQ parameters, existing mute/fader/assignment feedback, custom MIDI Get, target gating and reconnect behavior. It runs independently of the Companion UI and the regular unit tests.
 
 On a disposable **offline** show, also run the reversible Set and Toggle tests:
 
@@ -64,8 +64,30 @@ On a disposable **offline** show, also run the reversible Set and Toggle tests:
 DLIVE_DIRECTOR_WRITE_TESTS=1 yarn test:director
 ```
 
-The write tests use Input 128, the first mono group/aux/matrix, and MixRack socket 1. Each test reads the original state, makes a change, queries Director to confirm it, and restores and verifies the original state in a `finally` block. The suite changes live editor state temporarily, so use a scratch show disconnected from physical hardware. To select a different base channel or test input, supply `DLIVE_DIRECTOR_MIDI_CHANNEL` (1–12) or `DLIVE_DIRECTOR_TEST_INPUT` (1–128).
+The reversible write tests use Input 128, the first mono group/aux/matrix, and MixRack socket 1. They read the original state, make a change, query Director to confirm it, and restore and verify the original readback. They also exercise MIDI note, CC and MMC event relay between both Director endpoints. The suite changes live editor state temporarily, so use a scratch show disconnected from physical hardware. To select a different base channel or test input, supply `DLIVE_DIRECTOR_MIDI_CHANNEL` (1–12) or `DLIVE_DIRECTOR_TEST_INPUT` (1–128). Set `DLIVE_DIRECTOR_PROBE_CHANNEL` to an unused MIDI channel outside the five mixer channels and any configured UFX or external mappings (default 16, or 1 if the mixer uses 12–16).
 
-Director 2.12 was observed to report HPF frequency MIDI values one lower than the interior values sent (for example, 100 → 99 and 45 → 44). The acceptance test records this observation and compensates when restoring the original readback. Matrix send level offers query/readback, but Director did not reply to matrix assignment queries in the tested show. Neither observation establishes hardware behavior.
+Additional checks depend on the disposable show's configured state:
+
+| Environment variable                       | Fixture and check                                                                                                                                                                                                      |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DLIVE_DIRECTOR_EVENT_BASELINE=1`          | Establishes and returns to Input 128 unassigned from DCA 24 and Mute Group 8, global UFX key C and scale Major. Confirms received membership and UFX events.                                                           |
+| `DLIVE_DIRECTOR_SURFACE_CC=119`            | Choose an unused Surface CC. Verifies Go/Next/Previous and Action MIDI Recall message relay and CC feedback. Actual action execution requires configured mappings.                                                     |
+| `DLIVE_DIRECTOR_SCENES=50,51`              | Choose two stored scene numbers. Recalls the second, checks MixRack scene feedback on an independent Director connection, then recalls the first.                                                                      |
+| `DLIVE_DIRECTOR_CUES=128,129`              | Choose two assigned recall IDs in the active cue list. Recalls the second, checks Surface cue feedback on an independent Director connection, then recalls the first.                                                  |
+| `DLIVE_DIRECTOR_UNUSED_RECALL_IDS=255,256` | Choose two unassigned cue IDs whose corresponding scene slots (IDs plus one) are empty. Checks the bank/program bytes and characterizes any recall events returned by Director.                                        |
+| `DLIVE_DIRECTOR_RECALL_MARKER`             | Optional JSON object with `query`, `options` and `values` for a mixer parameter that differs between the two stored memories. It independently verifies the recalled state, in addition to the received program event. |
+
+For example, configure two scratch scenes with Input 128 fader values 80 and 100, and two cues referring to those scenes with recall IDs 128 and 129. The first scene and cue are the restoration baseline. The module expects zero-based input numbers in action options:
+
+```sh
+DLIVE_DIRECTOR_WRITE_TESTS=1 \
+DLIVE_DIRECTOR_SCENES=129,130 DLIVE_DIRECTOR_CUES=128,129 \
+DLIVE_DIRECTOR_RECALL_MARKER='{"query":"faderValue","options":{"channelType":"input","input":127},"values":[80,100]}' \
+yarn test:director -t 'recalls both'
+```
+
+For event-only functions, a received MIDI message establishes message delivery and feedback interpretation. Director 2.12 can emit bank/program events even for empty scenes or unassigned cue IDs, so a matching recall feedback alone cannot establish that a stored memory was applied. Likewise, DCA membership, UFX sound, external MIDI transport and Surface action execution require corresponding state measurements.
+
+Director 2.12 was observed to report HPF frequency, PEQ frequency and preamp gain MIDI values one lower than certain values sent (for example, HPF 100 → 99, PEQ frequency 72 → 71, preamp gain 35 → 34). The tests record these observations and compensate when restoring the original readback. Director also sends zero-velocity note releases after mute status messages. Matrix send level offers query/readback, but Director did not reply to matrix assignment queries in the tested show. Neither observation establishes hardware behavior.
 
 Verify high channel numbers, non-default MIDI bases, scene/cue bank boundaries and reconnect. Physical I/O, audio/DSP behavior and firmware differences require console testing. A successful simulator test alone cannot establish interoperability.
