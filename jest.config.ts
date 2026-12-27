@@ -4,11 +4,11 @@ import { createDefaultPreset } from 'ts-jest'
 export default {
 	preset: 'ts-jest',
 	testEnvironment: 'node',
-	modulePathIgnorePatterns: ['<rootDir>/dist/'],
+	modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/pkg/'],
 	coverageDirectory: 'coverage',
 	coverageReporters: ['json'],
 	transform: {
-		...createDefaultPreset().transform,
+		...createDefaultPreset({ tsconfig: { module: 'CommonJS', moduleResolution: 'Node' } }).transform,
 	},
 	moduleNameMapper: {
 		// Map JS imports to TS, e.g. "../foo.js" maps to "../foo"

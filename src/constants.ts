@@ -1,5 +1,4 @@
 import { DropdownChoice } from '@companion-module/base'
-import { times } from 'lodash/fp'
 
 // Companion config
 // Unencrypted MIDI TCP rendezvous ports from the dLive MIDI over TCP protocol.
@@ -215,12 +214,12 @@ export const EQ_PARAMETER_MIDI_VALUES_FOR_BANDS: Record<number, EqMidiParameters
 	3: { type: 0x26, frequency: 0x27, width: 0x28, gain: 0x29 },
 }
 
-export const FADER_LEVEL_CHOICES: DropdownChoice[] = times((index: number) => {
+export const FADER_LEVEL_CHOICES: DropdownChoice[] = Array.from({ length: FADER_STEP_COUNT }, (_, index) => {
 	const id = FADER_STEP_COUNT - 1 - index
 	const dbLevel = ((id * 64) / 127 - 54).toFixed(1)
 	const levelString = id === 0 ? '-INF' : dbLevel
 	return { label: `${levelString} dB`, id }
-})(FADER_STEP_COUNT)
+})
 
 export const FADER_LEVEL_CONDITIONS: Readonly<FaderLevelCondition[]> = ['eq', 'gte', 'lte', 'gt', 'lt']
 

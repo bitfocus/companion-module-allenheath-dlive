@@ -1,9 +1,8 @@
-import type { CompanionVariableDefinition } from '@companion-module/base'
-
 import type { ModuleInstance } from './main.js'
 import { MidiStreamDecoder } from './MidiStreamDecoder.js'
 import { getChannelInfoFromMidi } from './utils/getChannelInfoFromMidi.js'
 import { faderMidiValueToDb } from './utils/index.js'
+import { channelVariableId, DLiveVariables } from './variables.js'
 
 /**
  * Supported value types that can be received from the dLive console
@@ -50,6 +49,7 @@ interface FeedbackEntry {
 interface SubscriptionEntry {
 	path: DLiveParameterPath
 	usages: number
+	receivedRevision: number
 }
 
 /**
@@ -83,6 +83,7 @@ export class FeedbackHandler {
 	 */
 	private readonly valueCache: Record<string, DLiveValueType> = {}
 	private readonly subscriptions: Record<string, SubscriptionEntry> = {}
+	private readonly variables: DLiveVariables
 
 	/**
 	 * Tracks which channels we've requested names for (to avoid duplicate requests)
@@ -94,6 +95,8 @@ export class FeedbackHandler {
 	 * Pending waiters for values requested from the console, mapped to their path key (see waitForValue)
 	 */
 	private readonly valueWaiters: Map<string, Array<(value: DLiveValueType | null) => void>> = new Map()
+	private readonly actionQueues = new Map<string, Promise<void>>()
+	private connectionRevision = 0
 
 	/**
 	 * Buffer for accumulating MIDI messages that may be split across TCP packets
@@ -107,6 +110,7 @@ export class FeedbackHandler {
 	 */
 	constructor(module: ModuleInstance) {
 		this.module = module
+		this.variables = new DLiveVariables(module, () => Object.values(this.subscriptions).map(({ path }) => path))
 	}
 
 	/**
@@ -125,7 +129,6 @@ export class FeedbackHandler {
 			this.removeFeedback(id, existingFeedback.path)
 		} else if (this.feedbackMap[id]) {
 			// Already subscribed to the same path
-			this.module.log('debug', `Feedback ${id} already subscribed to ${key}`)
 			return
 		}
 
@@ -140,7 +143,7 @@ export class FeedbackHandler {
 		// Not yet subscribed - register the subscription, then request the value from the console.
 		// The subscription must be registered before subscribeToParameter so that the variable
 		// definitions it creates include this parameter.
-		this.subscriptions[key] = { path, usages: 1 }
+		this.subscriptions[key] = { path, usages: 1, receivedRevision: 0 }
 		this.subscribeToParameter(path)
 	}
 
@@ -170,7 +173,7 @@ export class FeedbackHandler {
 		if (subscription.usages === 0) {
 			delete this.subscriptions[key]
 			this.unsubscribeFromParameter(actualPath)
-			this.updateVariables()
+			this.variables.definitionsChanged()
 		}
 	}
 
@@ -178,18 +181,61 @@ export class FeedbackHandler {
 	 * Ensures a parameter is subscribed (for use by actions that need current values)
 	 * This creates an internal subscription if one doesn't exist
 	 * @param path Parameter path to ensure subscription for
+	 * @returns Whether the new subscription requested the current value
 	 */
-	ensureSubscription(path: DLiveParameterPath): void {
+	ensureSubscription(path: DLiveParameterPath): boolean {
 		const key = pathKey(path)
 		const subscription = this.subscriptions[key]
 		if (subscription && subscription.usages > 0) {
-			// Already subscribed
-			return
+			return false
 		}
 
 		// Create internal subscription (using special ID prefix to distinguish from user feedbacks)
 		const internalId = `__action_${key}`
 		this.mapFeedback(internalId, path)
+		return true
+	}
+
+	/** Serialize operations on a parameter, including the initial read and the accepted write. */
+	async runParameterAction(
+		path: DLiveParameterPath,
+		action: (isCurrent: () => boolean) => Promise<void>,
+	): Promise<void> {
+		const key = pathKey(path)
+		const revision = this.connectionRevision
+		const previous = this.actionQueues.get(key)
+		const isCurrent = (): boolean => revision === this.connectionRevision
+		const run = async (): Promise<void> => {
+			if (isCurrent()) await action(isCurrent)
+		}
+		const operation = previous ? previous.then(run, run) : run()
+		this.actionQueues.set(key, operation)
+		try {
+			await operation
+		} finally {
+			if (this.actionQueues.get(key) === operation) this.actionQueues.delete(key)
+		}
+	}
+
+	/** Keep the previous received value if a write fails or a newer reply has arrived. */
+	async updateAfterSend(path: DLiveParameterPath, value: DLiveValueType, send: () => Promise<boolean>): Promise<void> {
+		const revision = this.connectionRevision
+		const key = pathKey(path)
+		const subscription = this.subscriptions[key]
+		const receivedRevision = subscription?.receivedRevision
+		const sent = await send()
+		if (!sent) {
+			this.module.log('warn', `MIDI command not sent for ${pathKey(path)}`)
+			return
+		}
+		if (
+			revision === this.connectionRevision &&
+			subscription &&
+			subscription === this.subscriptions[key] &&
+			subscription.receivedRevision === receivedRevision
+		) {
+			this.updateValue(path, value)
+		}
 	}
 
 	/**
@@ -320,12 +366,15 @@ export class FeedbackHandler {
 			}
 
 			// Only process if we're subscribed to this parameter
-			if (!this.subscriptions[pathKey(path)]) {
+			const subscription = this.subscriptions[pathKey(path)]
+			if (!subscription) {
 				this.module.log('debug', `Received value for unsubscribed parameter: ${pathKey(path)}`)
 				continue
 			}
 
 			if (parsed.value !== undefined) {
+				// Even an unchanged reply supersedes an in-flight optimistic update.
+				subscription.receivedRevision++
 				this.notifyFeedbacks(path, parsed.value)
 			}
 		}
@@ -366,8 +415,8 @@ export class FeedbackHandler {
 		// Update companion variable values
 		// Convert fader values to dB for display
 		const variableValue = this.formatVariableValue(path, newValue)
-		const variableId = this.toVariableId(path)
-		this.module.setVariableValues({ [variableId]: variableValue })
+		const variableId = channelVariableId(path.channelType, path.channelNo, path.parameter)
+		this.variables.setValues({ [variableId]: variableValue })
 	}
 
 	/**
@@ -618,7 +667,8 @@ export class FeedbackHandler {
 		}
 
 		// Define the variables for this parameter and channel name
-		this.updateVariables()
+		this.variables.definitionsChanged()
+		this.variables.setValues({ [channelVariableId(channelType, channelNo, parameter)]: '' })
 
 		if (isNewChannelName) {
 			// Set a default placeholder name until the console responds, then request the real name
@@ -661,14 +711,16 @@ export class FeedbackHandler {
 	requestAllSubscribedValues(): void {
 		this.module.log('info', 'Requesting current values for all subscribed parameters')
 
+		const requestedNames = new Set<string>()
 		for (const { path } of Object.values(this.subscriptions)) {
 			const { channelType, channelNo, parameter } = path
-
-			// Request the parameter value
 			this.requestParameterValue(channelType, channelNo, parameter)
 
-			// Also request channel name
-			this.module.requestChannelName(channelType, channelNo)
+			const channelKey = `${channelType}:${channelNo}`
+			if (!requestedNames.has(channelKey)) {
+				requestedNames.add(channelKey)
+				this.module.requestChannelName(channelType, channelNo)
+			}
 		}
 	}
 
@@ -741,83 +793,31 @@ export class FeedbackHandler {
 	 */
 	private updateChannelName(channelType: ChannelType, channelNo: number, name: string): void {
 		// Use 1-based channel numbering for variable name
-		const variableId = `dlive_${channelType}_${channelNo + 1}_name`
+		const variableId = channelVariableId(channelType, channelNo, 'name')
 
 		// If the name is empty, use the default name
 		const displayName = name.trim() || this.getDefaultChannelName(channelType, channelNo)
 
-		this.module.setVariableValues({
+		this.variables.setValues({
 			[variableId]: displayName,
 		})
 
 		this.module.log('debug', `Updated channel name for ${channelType}:${channelNo} to "${displayName}"`)
 	}
 
-	/**
-	 * Updates channel name variables based on current subscriptions
-	 */
-	private updateChannelNameVariables(): void {
-		// First, build parameter variables and track which channels are in use
-		const parameterVariables: CompanionVariableDefinition[] = []
-		const channelsInUse = new Set<string>()
-
-		for (const [key, { path }] of Object.entries(this.subscriptions)) {
-			parameterVariables.push({
-				variableId: this.toVariableId(path),
-				name: `dLive: ${key}`,
-			})
-
-			// Track which channel this parameter belongs to
-			channelsInUse.add(`${path.channelType}:${path.channelNo}`)
-		}
-
-		// Only include channel names for channels that have active parameter subscriptions
-		const channelNameVariables: CompanionVariableDefinition[] = []
-		for (const channelKey of this.channelNameSubscriptions) {
-			if (channelsInUse.has(channelKey)) {
-				const parts = channelKey.split(':')
-				if (parts.length === 2) {
-					const channelType = parts[0]
-					const channelNo = parseInt(parts[1], 10)
-					// Use 1-based channel numbering for variable name
-					const variableId = `dlive_${channelType}_${channelNo + 1}_name`
-					channelNameVariables.push({
-						variableId,
-						name: `dLive: ${channelType}:${channelNo}:name`,
-					})
-				}
-			}
-		}
-
-		this.module.setVariableDefinitions([...parameterVariables, ...channelNameVariables])
-	}
-
-	/**
-	 * Updates the available variables based on the current subscriptions
-	 */
-	private updateVariables(): void {
-		// Use the combined update that includes both parameter and channel name variables
-		this.updateChannelNameVariables()
-	}
-
-	/**
-	 * Converts a parameter path to a variable ID
-	 * Uses 1-based channel numbering to match dLive console and user expectations
-	 * @param path Parameter path (e.g., input channel 1 mute)
-	 * @returns Variable ID (e.g., "dlive_input_1_mute")
-	 */
-	private toVariableId(path: DLiveParameterPath): string {
-		// Convert 0-based internal channel number to 1-based for variable name
-		return `dlive_${path.channelType}_${path.channelNo + 1}_${path.parameter}`
-	}
-
 	resetConnection(): void {
+		this.connectionRevision++
+		this.actionQueues.clear()
 		this.decoder.reset()
 		for (const key of Object.keys(this.valueCache)) delete this.valueCache[key]
 		for (const key of Array.from(this.valueWaiters.keys())) this.resolveWaiters(key, null)
-		this.module.setVariableValues(
-			Object.fromEntries(Object.values(this.subscriptions).map(({ path }) => [this.toVariableId(path), ''])),
-		)
+		const values: Record<string, string> = {}
+		for (const { path } of Object.values(this.subscriptions)) {
+			const { channelType, channelNo, parameter } = path
+			values[channelVariableId(channelType, channelNo, parameter)] = ''
+			values[channelVariableId(channelType, channelNo, 'name')] = this.getDefaultChannelName(channelType, channelNo)
+		}
+		this.variables.setValues(values)
 		this.module.checkFeedbacksById(...Object.keys(this.feedbackMap))
 	}
 
@@ -825,6 +825,8 @@ export class FeedbackHandler {
 	 * Clears all subscriptions and cached values
 	 */
 	clear(): void {
+		this.connectionRevision++
+		this.actionQueues.clear()
 		for (const key in this.subscriptions) {
 			delete this.subscriptions[key]
 		}
@@ -842,6 +844,7 @@ export class FeedbackHandler {
 		this.channelNameSubscriptions.clear()
 		// Clear MIDI buffers
 		this.decoder.reset()
-		this.updateVariables()
+		this.variables.definitionsChanged()
+		this.variables.flush()
 	}
 }

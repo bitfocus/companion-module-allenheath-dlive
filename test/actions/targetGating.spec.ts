@@ -26,33 +26,50 @@ describe('connection target action gating', () => {
 		return moduleInstance
 	}
 
-	it('offers all actions when no config is available', () => {
-		const moduleInstance = makeInstance()
-		expect(moduleInstance.actionDefinitions.recallScene).toBeDefined()
-		expect(moduleInstance.actionDefinitions.recallCueList).toBeDefined()
-		expect(moduleInstance.actionDefinitions.goNextPrevious).toBeDefined()
-		expect(moduleInstance.actionDefinitions.actionMidiRecall).toBeDefined()
+	const targetActions = [
+		{ id: 'recallScene', name: 'Recall Scene', supported: 'mixrack', options: { scene: 499 } },
+		{ id: 'recallCueList', name: 'Recall Cue', supported: 'surface', options: { recallId: 1999 } },
+		{
+			id: 'goNextPrevious',
+			name: 'Go Next/Previous',
+			supported: 'surface',
+			options: { controlNumber: 1, controlValue: 2 },
+		},
+		{
+			id: 'actionMidiRecall',
+			name: 'Action MIDI Recall',
+			supported: 'surface',
+			options: { controlNumber: 3, controlValue: 4 },
+		},
+	] as const
+
+	it.each(targetActions)('keeps $name registered and sends MIDI only for the supported target', async (action) => {
+		const instance = makeInstance(action.supported === 'mixrack' ? 'surface' : 'mixrack')
+		const sendMidi = jest.spyOn(instance, 'sendMidiToDlive')
+		const log = jest.spyOn(instance, 'log')
+		const callback = instance.actionDefinitions[action.id]?.callback
+		if (!callback) throw new Error(`Missing callback for ${action.id}`)
+		const event: CompanionActionEvent = {
+			id: 'saved',
+			actionId: action.id,
+			controlId: 'button',
+			surfaceId: undefined,
+			options: action.options,
+		}
+		const context = {} as CompanionActionContext
+
+		await callback(event, context)
+		expect(sendMidi).not.toHaveBeenCalled()
+		expect(log).toHaveBeenCalledWith('warn', expect.stringContaining(action.name))
+
+		if (!instance.config) throw new Error('Missing connection config')
+		instance.config.target = action.supported
+		await callback(event, context)
+		expect(sendMidi).toHaveBeenCalled()
 	})
 
-	it('offers scene recall but not cue list recall, go/next/previous or action MIDI recall for a MixRack target', () => {
-		const moduleInstance = makeInstance('mixrack')
-		expect(moduleInstance.actionDefinitions.recallScene).toBeDefined()
-		expect(moduleInstance.actionDefinitions.recallCueList).toBeUndefined()
-		expect(moduleInstance.actionDefinitions.goNextPrevious).toBeUndefined()
-		expect(moduleInstance.actionDefinitions.actionMidiRecall).toBeUndefined()
-	})
-
-	it('offers cue list recall, go/next/previous and action MIDI recall but not scene recall for a Surface target', () => {
-		const moduleInstance = makeInstance('surface')
-		expect(moduleInstance.actionDefinitions.recallScene).toBeUndefined()
-		expect(moduleInstance.actionDefinitions.recallCueList).toBeDefined()
-		expect(moduleInstance.actionDefinitions.goNextPrevious).toBeDefined()
-		expect(moduleInstance.actionDefinitions.actionMidiRecall).toBeDefined()
-	})
-
-	it('offers the MIDI transport action for both targets', () => {
-		expect(makeInstance('mixrack').actionDefinitions.midiTransport).toBeDefined()
-		expect(makeInstance('surface').actionDefinitions.midiTransport).toBeDefined()
+	it.each(['mixrack', 'surface'] as const)('offers the MIDI transport action for %s', (target) => {
+		expect(makeInstance(target).actionDefinitions.midiTransport).toBeDefined()
 	})
 })
 
