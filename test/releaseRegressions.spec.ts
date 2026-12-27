@@ -63,6 +63,31 @@ it('applies two mute toggles when both arrive before the initial MIDI value', as
 	expect(levels).toEqual([0x7f, 0x3f])
 })
 
+it('keeps the last of two rapid main assignment changes without a MIDI echo', async () => {
+	const { instance, run } = setup()
+	const path = { channelType: 'input' as const, channelNo: 0, parameter: 'main_assignment' as const }
+	instance.feedbackHandler.mapFeedback('feedback', path)
+	await Promise.all([
+		run('assignToMainMix', 'first', { assign: true }),
+		run('assignToMainMix', 'second', { assign: false }),
+	])
+	expect(instance.feedbackHandler.getValue(path)).toBe(0x3f)
+})
+
+it('preserves a fresh console reply even if it repeats the value cached before the write', async () => {
+	const { instance } = setup()
+	const handler = instance.feedbackHandler
+	const path = { channelType: 'input' as const, channelNo: 0, parameter: 'mute' as const }
+	handler.mapFeedback('feedback', path)
+	const unmuted = Buffer.from([0x92, 0, 0x3f])
+	handler.processMidiData(unmuted)
+	await handler.updateAfterSend(path, true, async () => {
+		handler.processMidiData(unmuted)
+		return true
+	})
+	expect(handler.getValue(path)).toBe(false)
+})
+
 it('keeps device state unknown when a Mute command cannot reach a socket', async () => {
 	const { instance, sent, run } = setup()
 	delete instance.midiSocket

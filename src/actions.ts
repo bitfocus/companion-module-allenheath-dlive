@@ -305,12 +305,14 @@ export const UpdateActions = (companionModule: ModuleInstance): void => {
 			],
 			callback: async (action) => {
 				const { options } = validators.parseAssignChannelToMainMixAction(action)
-				await companionModule.processCommand({
-					command: options.assign ? 'channel_assignment_to_main_mix_on' : 'channel_assignment_to_main_mix_off',
-					params: {
-						channelType: options.channelType,
-						channelNo: options[camelCaseStringLiteral(options.channelType)],
-					},
+				const channelType = options.channelType
+				const channelNo = options[camelCaseStringLiteral(channelType)]
+				const path: DLiveParameterPath = { channelType, channelNo, parameter: 'main_assignment' }
+				await companionModule.feedbackHandler.runParameterAction(path, async () => {
+					await companionModule.processCommand({
+						command: options.assign ? 'channel_assignment_to_main_mix_on' : 'channel_assignment_to_main_mix_off',
+						params: { channelType, channelNo },
+					})
 				})
 			},
 		},

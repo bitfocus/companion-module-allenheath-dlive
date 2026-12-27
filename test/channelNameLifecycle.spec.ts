@@ -106,6 +106,17 @@ describe('channel name subscription lifecycle', () => {
 		},
 	)
 
+	it('replaces old console names with channel labels until the new console replies', async () => {
+		handler.mapFeedback('button', input(0))
+		receiveName(0, 'Old Name')
+		await nextTurn()
+		expect(values.get(nameId(0))).toBe('Old Name')
+		handler.resetConnection()
+		expect(values.get(nameId(0))).toBe('IP 1')
+		receiveName(0, 'New Name')
+		expect(values.get(nameId(0))).toBe('New Name')
+	})
+
 	it('requests each subscribed channel name once when connection state is refreshed', async () => {
 		handler.mapFeedback('button', input(0))
 		handler.mapFeedback('fader', input(0, 'fader'))

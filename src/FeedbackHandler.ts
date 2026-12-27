@@ -49,6 +49,7 @@ interface FeedbackEntry {
 interface SubscriptionEntry {
 	path: DLiveParameterPath
 	usages: number
+	receivedRevision: number
 }
 
 /**
@@ -142,7 +143,7 @@ export class FeedbackHandler {
 		// Not yet subscribed - register the subscription, then request the value from the console.
 		// The subscription must be registered before subscribeToParameter so that the variable
 		// definitions it creates include this parameter.
-		this.subscriptions[key] = { path, usages: 1 }
+		this.subscriptions[key] = { path, usages: 1, receivedRevision: 0 }
 		this.subscribeToParameter(path)
 	}
 
@@ -219,13 +220,20 @@ export class FeedbackHandler {
 	/** Keep the previous received value if a write fails or a newer reply has arrived. */
 	async updateAfterSend(path: DLiveParameterPath, value: DLiveValueType, send: () => Promise<boolean>): Promise<void> {
 		const revision = this.connectionRevision
-		const previous = this.getValue(path)
+		const key = pathKey(path)
+		const subscription = this.subscriptions[key]
+		const receivedRevision = subscription?.receivedRevision
 		const sent = await send()
 		if (!sent) {
 			this.module.log('warn', `MIDI command not sent for ${pathKey(path)}`)
 			return
 		}
-		if (revision === this.connectionRevision && this.getValue(path) === previous) {
+		if (
+			revision === this.connectionRevision &&
+			subscription &&
+			subscription === this.subscriptions[key] &&
+			subscription.receivedRevision === receivedRevision
+		) {
 			this.updateValue(path, value)
 		}
 	}
@@ -358,12 +366,15 @@ export class FeedbackHandler {
 			}
 
 			// Only process if we're subscribed to this parameter
-			if (!this.subscriptions[pathKey(path)]) {
+			const subscription = this.subscriptions[pathKey(path)]
+			if (!subscription) {
 				this.module.log('debug', `Received value for unsubscribed parameter: ${pathKey(path)}`)
 				continue
 			}
 
 			if (parsed.value !== undefined) {
+				// Even an unchanged reply supersedes an in-flight optimistic update.
+				subscription.receivedRevision++
 				this.notifyFeedbacks(path, parsed.value)
 			}
 		}
@@ -800,14 +811,13 @@ export class FeedbackHandler {
 		this.decoder.reset()
 		for (const key of Object.keys(this.valueCache)) delete this.valueCache[key]
 		for (const key of Array.from(this.valueWaiters.keys())) this.resolveWaiters(key, null)
-		this.variables.setValues(
-			Object.fromEntries(
-				Object.values(this.subscriptions).map(({ path }) => [
-					channelVariableId(path.channelType, path.channelNo, path.parameter),
-					'',
-				]),
-			),
-		)
+		const values: Record<string, string> = {}
+		for (const { path } of Object.values(this.subscriptions)) {
+			const { channelType, channelNo, parameter } = path
+			values[channelVariableId(channelType, channelNo, parameter)] = ''
+			values[channelVariableId(channelType, channelNo, 'name')] = this.getDefaultChannelName(channelType, channelNo)
+		}
+		this.variables.setValues(values)
 		this.module.checkFeedbacksById(...Object.keys(this.feedbackMap))
 	}
 
