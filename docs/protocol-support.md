@@ -2,7 +2,7 @@
 
 Reference: the [Allen & Heath firmware V2.0 protocol](https://www.allen-heath.com/content/uploads/2024/06/dLive-MIDI-Over-TCP-Protocol-V2.0.pdf).
 
-Every named mixer control family has an existing Set action. This branch adds explicit actions for every documented Get family and a custom MIDI action for user-configured MIDI strips. Queryable feedback requests initial state and refreshes on reconnect. Feedback with no documented query is unknown until a matching message is received; the module does not invent query commands or treat a successful send as console confirmation for the new feedbacks.
+The module provides explicit actions for every documented Get family and a custom MIDI action for user-configured MIDI strips. Queryable feedback requests initial state and refreshes on reconnect. Feedback with no documented query stays unknown until the module receives a matching message.
 
 | Capability                  | Action                                                   | Feedback                                                                      |
 | --------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -37,9 +37,9 @@ Existing mute/fader/main-assignment feedback and variable IDs are retained. New 
 - Plain TCP connection to MixRack and Surface is supported. TLS/authentication remains unsupported; selecting a TLS port as a custom port does not enable encryption. Transport/authentication is separate from action/feedback coverage.
 - MMC's all-call SysEx format is an assumption inherited from the module; the PDF lists MMC without describing its byte format. Hardware verification remains necessary.
 - The PDF lists stereo aux 1–31 in its channel-selection text but includes channel 32 in the reference table. The existing 32-channel UI is retained.
-- PEQ gain conversion is reviewed separately in #45; it is not changed by this readback addition.
+- PEQ gain uses the 126-step conversion. PEQ feedback reports the received MIDI value.
 - HPF frequency feedback uses raw MIDI units. Setting or toggling HPF queries the console afterward to refresh the received state. Toggle requires a fresh state response before issuing a Set; rapid toggles on the same input are ordered and use a new query following the preceding readback. The proposed scaling change remains held for console verification.
 - The existing input-routing action also offers matrix destinations. The PDF explicitly describes group/aux routing; this compatibility behavior remains unverified for matrices. New routing Get/feedback options use documented group/aux destinations.
 - The console is not guaranteed to emit every message it accepts. Event-only feedback reports only what is observed, including messages from external MIDI sources forwarded by the console. A local send alone does not establish that state.
 
-The unit tests cover query encoding, channel addressing, fragmented messages and received state. A development simulator is proposed separately in #44. Hardware acceptance is still required before describing the module as fully interoperable with every firmware/configuration.
+The unit tests cover query encoding, channel addressing, fragmented messages and received state. See [local development and testing](local-development.md) for the TCP simulator, Director checks and hardware verification limits.

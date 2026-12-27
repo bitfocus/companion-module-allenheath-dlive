@@ -82,6 +82,8 @@ The **Mute Toggle**, **Fader Level Increment**, and **Fader Level Decrement** ac
 
 ## Button presets
 
+When you change a preset's target, update the **action, feedback and button text** together. Companion copies these settings separately. For example, to move an assignment from Input 1 → Aux 1 to Input 8 → Aux 3, change both numbers in the action and the label. For a fader or mute button, also change the channel number in the variable references, such as `$(dLive:dlive_input_8_name)`.
+
 - **Recall Scene** (MixRack) defaults to Scene 1. **Recall Cue** (Surface) defaults to recall ID 0. To recall a different scene or cue, edit the action and button text.
 - **Assignments** includes separate assign and unassign buttons for Input 1 to the main mix, DCA 1, mute group 1, and the first mono or stereo group, aux or matrix. Matrix assignment behavior depends on the console and remains to be verified on hardware.
 - **Fader Steps** adjusts the first channel of each fader-capable type by ±1 dB. When changing channels, update the action, feedback and button text together.
@@ -89,6 +91,12 @@ The **Mute Toggle**, **Fader Level Increment**, and **Fader Level Decrement** ac
 - **Preamps** provides separate on and off buttons for MixRack socket 1 by default. Check the socket and connected equipment before using the 48V buttons.
 - **UFX** includes all 12 global keys, both scales and a unit parameter template. Match the MIDI channel and CC settings to your unit before use.
 - **MIDI** includes a custom message template and, on Surface connections, Action MIDI Recall. Edit the example bytes or CC number and value to match your setup before pressing the button.
+
+### Choosing a control number for Action MIDI Recall
+
+For new mappings, start with an unused **Control Number from 102 to 119**. MIDI 1.0 leaves this range undefined. Check the Surface's Action MIDI Recall table and the Go, Next and Previous mappings under **Utility → Control → MIDI** for conflicts. Avoid control numbers 120–127, which MIDI reserves for channel mode messages. The **Control Value** can be any number from 0 to 127.
+
+On dLive firmware 2.11 or later, open **Surface → Control → Actions → MIDI Recall** and match the action's number and value in Companion. For example, control number **105** and value **127** send `B0 69 7F` when Main MIDI Channels is set to 1–5. Check that the first number in the Surface's MIDI Recall column matches the first channel of the range selected in Companion.
 
 ## Feedbacks
 
@@ -111,7 +119,7 @@ The following feedbacks are supported:
 
 ## Variables
 
-**Dynamic Variable Creation**: The module dynamically creates variables based on the configured feedback items. Thus, if you want to display a variable of a mixer value, **make sure to create a feedback item for it first**. Afterward, a new variable will be available in Companion.
+To display a mixer value, add **Channel Muted**, **Fader Level** or **Main Mix Assignment** feedback for that channel. Each creates a parameter variable and a shared channel name. The additional readback feedbacks below do not create variables.
 
 ### Variable Naming Convention
 
@@ -134,7 +142,7 @@ Examples:
 3. Use the variable in button text, triggers, or other Companion features
 4. The variable value **updates automatically** when the console state changes
 
-**Important**: Variables are only created for parameters that have at least one feedback configured. When you remove all feedbacks for a parameter, the corresponding variable is automatically removed.
+Variables disappear when the last subscription ends. Mute Toggle and relative fader actions can also create subscriptions. On disconnect, the module clears parameter values and shows default channel labels until the console replies.
 
 ## Tips
 
@@ -155,4 +163,4 @@ Send Custom MIDI Message accepts space-separated hexadecimal bytes including the
 
 TLS/authentication remains unsupported. Hardware verification is required to establish which unsolicited messages a console transmits.
 
-See the [protocol coverage matrix](https://github.com/bitfocus/companion-module-allenheath-dlive/blob/e656629fbf59600257c12c30021b86f858a4d770/docs/protocol-support.md) for per-capability actions, feedback and interoperability limits.
+See the [protocol coverage matrix](https://github.com/bitfocus/companion-module-allenheath-dlive/blob/main/docs/protocol-support.md) for per-capability actions, feedback and interoperability limits.

@@ -3,6 +3,8 @@
 	"include": ["src/**/*.ts", "test/**/*.ts"],
 	"exclude": ["node_modules"],
 	"compilerOptions": {
+		"module": "CommonJS",
+		"moduleResolution": "Node",
 		"types": ["node", "jest"],
 		"strict": true
 	}

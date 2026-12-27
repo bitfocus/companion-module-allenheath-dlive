@@ -16,7 +16,7 @@ npm exec --yes --package=@yarnpkg/cli-dist@4.10.3 -- yarn install --immutable
 npm exec --yes --package=@yarnpkg/cli-dist@4.10.3 -- yarn check
 ```
 
-`check` builds, runs Jest once and lints. `test` runs Jest once. Use `test:watch` for watch mode. Scripts also work with `yarn <script>`.
+`yarn check` builds the module, type-checks the test suite, runs Jest once and lints. Use `yarn test` for a single test run or `yarn test:watch` for watch mode.
 
 ## Companion development setup
 
@@ -68,21 +68,28 @@ The reversible write tests use Input 128, the first mono group/aux/matrix, and M
 
 Additional checks depend on the disposable show's configured state:
 
-| Environment variable                       | Fixture and check                                                                                                                                                                                                      |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DLIVE_DIRECTOR_EVENT_BASELINE=1`          | Establishes and returns to Input 128 unassigned from DCA 24 and Mute Group 8, global UFX key C and scale Major. Confirms received membership and UFX events.                                                           |
-| `DLIVE_DIRECTOR_SURFACE_CC=119`            | Choose an unused Surface CC. Verifies Go/Next/Previous and Action MIDI Recall message relay and CC feedback. Actual action execution requires configured mappings.                                                     |
-| `DLIVE_DIRECTOR_SCENES=50,51`              | Choose two stored scene numbers. Recalls the second, checks MixRack scene feedback on an independent Director connection, then recalls the first.                                                                      |
-| `DLIVE_DIRECTOR_CUES=128,129`              | Choose two assigned recall IDs in the active cue list. Recalls the second, checks Surface cue feedback on an independent Director connection, then recalls the first.                                                  |
-| `DLIVE_DIRECTOR_UNUSED_RECALL_IDS=255,256` | Choose two unassigned cue IDs whose corresponding scene slots (IDs plus one) are empty. Checks the bank/program bytes and characterizes any recall events returned by Director.                                        |
-| `DLIVE_DIRECTOR_RECALL_MARKER`             | Optional JSON object with `query`, `options` and `values` for a mixer parameter that differs between the two stored memories. It independently verifies the recalled state, in addition to the received program event. |
+| Environment variable                       | Fixture and check                                                                                                                                                                                                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DLIVE_DIRECTOR_EVENT_BASELINE=1`          | Establishes and returns to Input 128 unassigned from DCA 24 and Mute Group 8, global UFX key C and scale Major. Confirms received membership and UFX events.                                                                                                                                  |
+| `DLIVE_DIRECTOR_SURFACE_CC=119`            | Choose an unused Surface CC. Verifies Go/Next/Previous and Action MIDI Recall message relay and CC feedback. Actual action execution requires configured mappings.                                                                                                                            |
+| `DLIVE_DIRECTOR_SCENES=50,51`              | Choose two stored scene numbers. Recalls the second, checks MixRack scene feedback on an independent Director connection, then recalls the first.                                                                                                                                             |
+| `DLIVE_DIRECTOR_CUES=128,129`              | Choose two assigned recall IDs in the active cue list. Recalls the second, checks Surface cue feedback on an independent Director connection, then recalls the first.                                                                                                                         |
+| `DLIVE_DIRECTOR_UNUSED_RECALL_IDS=255,256` | Choose two unassigned cue IDs whose corresponding scene slots (IDs plus one) are empty. Checks the bank/program bytes and characterizes any recall events returned by Director.                                                                                                               |
+| `DLIVE_DIRECTOR_RECALL_MARKER`             | Optional JSON object or array of objects with `query`, `options` and `values` for mixer parameters that differ between the two stored memories. The test establishes the first state, recalls the second, then restores the first. It checks fresh readback and recall feedback at each step. |
 
-For example, configure two scratch scenes with Input 128 fader values 80 and 100, and two cues referring to those scenes with recall IDs 128 and 129. The first scene and cue are the restoration baseline. The module expects zero-based input numbers in action options:
+To reproduce the **Companion Recall** test, create a disposable offline show with a **Recall State Test** cue list. Store two scenes with these Input 128 values and assign the corresponding recall IDs:
+
+| Scene                  | Surface Recall ID | Fader (MIDI value) | Mute |
+| ---------------------- | ----------------- | ------------------ | ---- |
+| 3 — Recall A - Muted   | 127               | 80                 | On   |
+| 4 — Recall B - Unmuted | 128               | 100                | Off  |
+
+Recall the show in Director 2.12 and select its `Recall State Test` cue list. The first scene and cue are the restoration baseline. The module expects zero-based input numbers in action options. Run both scene and cue recalls with state verification:
 
 ```sh
 DLIVE_DIRECTOR_WRITE_TESTS=1 \
-DLIVE_DIRECTOR_SCENES=129,130 DLIVE_DIRECTOR_CUES=128,129 \
-DLIVE_DIRECTOR_RECALL_MARKER='{"query":"faderValue","options":{"channelType":"input","input":127},"values":[80,100]}' \
+DLIVE_DIRECTOR_SCENES=3,4 DLIVE_DIRECTOR_CUES=127,128 \
+DLIVE_DIRECTOR_RECALL_MARKER='[{"query":"faderValue","options":{"channelType":"input","input":127},"values":[80,100]},{"query":"muteStatus","options":{"channelType":"input","input":127},"values":[true,false]}]' \
 yarn test:director -t 'recalls both'
 ```
 

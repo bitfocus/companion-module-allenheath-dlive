@@ -13,7 +13,7 @@
 		"lint": "run lint:raw .",
 		"test": "jest",
 		"test:ci": "jest",
-		"check": "run build && run test:ci --runInBand && run lint",
+		"check": "run build && tsc --noEmit && run test:ci --runInBand && run lint",
 		"simulate": "run build && node scripts/dlive-simulator.mjs",
 		"test:simulator": "run build && node scripts/simulator-smoke.mjs",
 		"test:director": "jest --runInBand --testMatch '**/test/director.acceptance.ts'",

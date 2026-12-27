@@ -93,22 +93,28 @@ interface RecallMarker {
 	options: CompanionOptionValues
 	values: [ProtocolValue, ProtocolValue]
 }
-function getRecallMarker(): RecallMarker | undefined {
+function getRecallMarkers(): RecallMarker[] {
 	const raw = process.env.DLIVE_DIRECTOR_RECALL_MARKER
-	if (!raw) return undefined
-	const marker = JSON.parse(raw) as RecallMarker
+	if (!raw) return []
+	const parsed = JSON.parse(raw) as RecallMarker | RecallMarker[]
+	const markers = Array.isArray(parsed) ? parsed : [parsed]
 	if (
-		typeof marker.query !== 'string' ||
-		!marker.options ||
-		!Array.isArray(marker.values) ||
-		marker.values.length !== 2 ||
-		marker.values[0] === marker.values[1]
+		!markers.length ||
+		markers.some(
+			(marker) =>
+				!marker ||
+				typeof marker.query !== 'string' ||
+				!marker.options ||
+				!Array.isArray(marker.values) ||
+				marker.values.length !== 2 ||
+				marker.values[0] === marker.values[1],
+		)
 	) {
 		throw new Error('Provide a recall marker with a query, options and two different expected values')
 	}
-	return marker
+	return markers
 }
-const recallMarker = getRecallMarker()
+const recallMarkers = getRecallMarkers()
 
 const delay = async (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 async function waitFor<T>(read: () => T | undefined, description: string): Promise<T> {
@@ -534,12 +540,17 @@ describe.each(targets)('Director $target on localhost:$port', ({ target, port })
 					target === 'mixrack' ? { scene: number - 1 } : { recallId: number },
 				)
 				await waitForEvent(receiver, id, {}, number)
-				if (recallMarker) {
+				if (recallMarkers.length) {
 					await delay(300)
-					expect(await read(recallMarker.query, recallMarker.options)).toEqual(recallMarker.values[index])
+					for (const marker of recallMarkers) {
+						const actual = await read(marker.query, marker.options)
+						process.stdout.write(`${target} ${id} ${number}: ${marker.query} = ${actual}\n`)
+						expect(actual).toEqual(marker.values[index])
+					}
 				}
 			}
 			try {
+				if (recallMarkers.length) await invoke(recallIds[0], 0)
 				await invoke(recallIds[1], 1)
 			} finally {
 				try {
